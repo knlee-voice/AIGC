@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AIGC Showcase</title>
+<meta name="description" content="AIGC 데모 모음 — Miniature City, Fireworks Night">
+<style>
+  :root {
+    --bg: #0b0d14;
+    --panel: #141826;
+    --line: #262c40;
+    --text: #eef0f6;
+    --muted: #8d94aa;
+    --accent-a: #6fd3c0;
+    --accent-b: #f5a65b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI",
+      "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(111, 211, 192, 0.10), transparent 60%),
+      radial-gradient(900px 500px at 90% 110%, rgba(245, 166, 91, 0.10), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+    -webkit-font-smoothing: antialiased;
+  }
+  main {
+    flex: 1;
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 72px 20px 40px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .eyebrow {
+    font-size: 13px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 14px;
+  }
+  h1 {
+    font-size: clamp(34px, 6vw, 56px);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    margin-bottom: 14px;
+  }
+  .lead {
+    color: var(--muted);
+    font-size: 17px;
+    line-height: 1.6;
+    margin-bottom: 44px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 20px;
+  }
+  a.card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 240px;
+    padding: 26px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--panel);
+    color: inherit;
+    text-decoration: none;
+    overflow: hidden;
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  a.card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    opacity: 0.55;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  a.card.city::before {
+    background:
+      linear-gradient(to top, rgba(111, 211, 192, 0.16), transparent 55%),
+      repeating-linear-gradient(90deg, rgba(111, 211, 192, 0.07) 0 1px, transparent 1px 36px);
+  }
+  a.card.fire::before {
+    background:
+      radial-gradient(circle at 78% 22%, rgba(245, 166, 91, 0.30), transparent 32%),
+      radial-gradient(circle at 60% 48%, rgba(240, 110, 140, 0.16), transparent 28%);
+  }
+  a.card:hover, a.card:focus-visible {
+    transform: translateY(-4px);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    outline: none;
+  }
+  a.card.city:hover, a.card.city:focus-visible { border-color: var(--accent-a); }
+  a.card.fire:hover, a.card.fire:focus-visible { border-color: var(--accent-b); }
+  a.card:hover::before { opacity: 1; }
+  .card > * { position: relative; }
+  .num {
+    font-size: 13px;
+    color: var(--muted);
+    letter-spacing: 0.12em;
+  }
+  .title {
+    margin-top: auto;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 10px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .ver {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px;
+  }
+  .go { transition: transform 0.2s ease, color 0.2s ease; }
+  a.card:hover .go { transform: translateX(4px); color: var(--text); }
+  .city .title { color: var(--accent-a); }
+  .fire .title { color: var(--accent-b); }
+  footer {
+    text-align: center;
+    padding: 24px 20px 32px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    a.card, .go { transition: none; }
+  }
+</style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">aigc.pages.dev</p>
+    <h1>AIGC Showcase</h1>
+    <p class="lead">AI로 생성한 인터랙티브 데모 모음입니다. 아래에서 보고 싶은 작품을 선택하세요.</p>
+
+    <div class="grid">
+      <a class="card city" href="./Miniature%20City_v261204.html">
+        <span class="num">01</span>
+        <span class="title">Miniature City</span>
+        <span class="meta">
+          <span class="ver">v261204</span>
+          <span class="go">열기 →</span>
+        </span>
+      </a>
+
+      <a class="card fire" href="./Fireworks%20Night_v261204.html">
+        <span class="num">02</span>
+        <span class="title">Fireworks Night</span>
+        <span class="meta">
+          <span class="ver">v261204</span>
+          <span class="go">열기 →</span>
+        </span>
+      </a>
+    </div>
+  </main>
+
+  <footer>© 2026 AIGC · aigc.pages.dev</footer>
+</body>
+</html>
