@@ -1,0 +1,2 @@
+# AIGC
+AI-Generated Content
