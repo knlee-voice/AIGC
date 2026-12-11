@@ -1,0 +1,1398 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!DOCTYPE html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fireworks Night</title>
+<meta name="claude:search" content="Fireworks Night은 3D 불꽃놀이 쇼 페이지입니다. 겨울 호수 마을과 한강 야경 두 무대에서 75초 4막 쇼를 음악과 폭발음과 함께 감상하고, 하늘을 눌러 12종 불꽃을 직접 쏠 수 있습니다. 밤하늘 위에 반투명 패널과 타임라인이 떠 있는 어두운 화면이며, 불꽃 시뮬레이터나 불꽃 축제 미니어처로도 볼 수 있습니다.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Layout: full-bleed WebGL night sky; glass panels float at the corners, show timeline along the bottom. Single dark look by design. */
+  :root {
+    color-scheme: dark;
+    --bg: #050818;
+    --panel-bg: rgba(16, 20, 30, 0.5);
+    --panel-line: rgba(255, 255, 255, 0.16);
+    --ink: #f3f6fb;
+    --ink-dim: rgba(243, 246, 251, 0.62);
+    --accent: #ffc56b;
+    --on-bg: rgba(255, 255, 255, 0.92);
+    --on-ink: #151a26;
+    --gl: max(16px, env(safe-area-inset-left, 0px));
+    --gr: max(16px, env(safe-area-inset-right, 0px));
+    --gt: calc(16px + env(safe-area-inset-top, 0px));
+    --gb: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink);
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  [hidden] { display: none !important; }
+
+  .panel { position: fixed; z-index: 10; padding: 13px; background: var(--panel-bg); border: 1px solid var(--panel-line); border-radius: 16px;
+    -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.3);
+    user-select: none; -webkit-user-select: none; transition: opacity .35s ease, transform .35s ease, visibility .35s; }
+  body.ui-off .panel, body.ui-off #caption { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(6px); }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 2px 10px; }
+  .head b { font-size: 13px; letter-spacing: .08em; } .head span { font-size: 11px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+  #ctrl .head b { letter-spacing: .16em; }
+  .label { font-size: 11px; color: var(--ink-dim); margin: 0 0 6px 2px; letter-spacing: .04em; }
+  button { font: inherit; color: var(--ink); border: 0; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .seg { display: grid; gap: 4px; padding: 4px; background: rgba(255,255,255,.07); border-radius: 12px; margin-bottom: 11px; }
+  .seg button { background: transparent; border-radius: 9px; padding: 8px 4px; font-size: 12.5px; font-weight: 600; transition: background .2s ease, color .2s ease; }
+  .seg button small { display: block; font-size: 10px; font-weight: 500; color: var(--ink-dim); margin-top: 1px; }
+  .seg button:hover:not(:disabled) { background: rgba(255,255,255,.1); }
+  .seg button.on { background: var(--on-bg); color: var(--on-ink); }
+  .seg button:disabled { opacity: .45; cursor: default; }
+  .row { width: 100%; display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,.07); border-radius: 12px;
+    padding: 9px 12px; font-size: 13px; font-weight: 600; margin-bottom: 6px; text-align: left; transition: background .2s ease; }
+  .row:last-child { margin-bottom: 0; }
+  .row:hover { background: rgba(255,255,255,.13); }
+  .row kbd { font: inherit; font-size: 11px; font-weight: 700; color: var(--ink-dim); border: 1px solid var(--panel-line); border-radius: 6px; padding: 1px 6px; }
+  .row .right { display: flex; align-items: center; gap: 8px; }
+  .switch { width: 34px; height: 20px; border-radius: 20px; background: rgba(255,255,255,.22); position: relative; transition: background .25s ease; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .25s ease; }
+  .row.on .switch { background: var(--accent); } .row.on .switch::after { transform: translateX(14px); }
+
+  .vol { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 0 2px; }
+  .vol button { flex: none; width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,.1); font-size: 16px; font-weight: 700; line-height: 1; display: grid; place-items: center; transition: background .2s ease; }
+  .vol button:hover { background: rgba(255,255,255,.2); }
+  .vol output { flex: none; width: 24px; text-align: right; font-size: 11px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+  .vol input { flex: 1; min-width: 0; height: 26px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; --p: 70%; }
+  .vol input::-webkit-slider-runnable-track { height: 5px; border-radius: 5px; background: linear-gradient(to right, var(--accent) var(--p), rgba(255,255,255,.2) var(--p)); }
+  .vol input::-moz-range-track { height: 5px; border-radius: 5px; background: rgba(255,255,255,.2); }
+  .vol input::-moz-range-progress { height: 5px; border-radius: 5px; background: var(--accent); }
+  .vol input::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -4.5px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+  .vol input::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 0; }
+  .vol input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  #ctrl { top: var(--gt); right: var(--gr); width: 244px; max-height: calc(100vh - var(--gt) - var(--gb) - 96px); overflow-y: auto; }
+  #guide { top: var(--gt); left: var(--gl); width: 250px; max-height: calc(100vh - var(--gt) - var(--gb) - 236px); overflow-y: auto; }
+  .act { display: flex; align-items: flex-start; gap: 9px; width: 100%; text-align: left; background: rgba(255,255,255,.07); border-radius: 11px; padding: 8px 10px; margin-bottom: 4px;
+    transition: background .2s ease; }
+  .act:last-child { margin-bottom: 0; }
+  .act:hover { background: rgba(255,255,255,.14); }
+  .act.on { background: rgba(255,197,107,.2); box-shadow: inset 0 0 0 1px rgba(255,197,107,.6); }
+  .act i { flex: none; width: 20px; height: 20px; border-radius: 50%; background: rgba(255,255,255,.14); font-style: normal; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+  .act span { min-width: 0; } .act b { display: block; font-size: 13px; } .act small { font-size: 11px; line-height: 1.4; color: var(--ink-dim); }
+
+  #catalog { left: var(--gl); bottom: var(--gb); width: 250px; }
+  #catGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  #catGrid button { background: rgba(255,255,255,.08); border-radius: 10px; padding: 7px 2px 6px; font-size: 11px; transition: background .2s ease, color .2s ease; }
+  #catGrid button:hover { background: rgba(255,255,255,.16); }
+  #catGrid button.on { background: var(--on-bg); color: var(--on-ink); font-weight: 700; }
+  #catGrid canvas { display: block; width: 26px; height: 26px; margin: 0 auto 3px; border-radius: 50%; background: #0a1030; }
+
+  #timeline { left: calc(var(--gl) + 266px); right: var(--gr); bottom: var(--gb); max-width: 780px; margin: 0 auto; padding: 12px 16px; }
+  .tl-top { display: flex; align-items: center; gap: 12px; }
+  #btnPlay { width: 34px; height: 34px; border-radius: 50%; background: var(--on-bg); color: var(--on-ink); display: grid; place-items: center; flex: none; font-size: 13px; font-weight: 900; }
+  #tlName { font-size: 13px; font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #tlTime { margin-left: auto; font-size: 12px; color: var(--ink-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #bar { position: relative; display: grid; gap: 3px; margin-top: 10px; padding: 6px 0; cursor: pointer; touch-action: none; }
+  #bar div { height: 8px; border-radius: 5px; background: rgba(255,255,255,.18); overflow: hidden; }
+  #bar div u { display: block; height: 100%; width: 0; background: var(--accent); }
+  #knob { position: absolute; top: 2px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px rgba(255,197,107,.5); pointer-events: none; }
+  #names { display: grid; gap: 3px; font-size: 11px; color: var(--ink-dim); margin-top: 2px; }
+  #names span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #names span.on { color: var(--ink); font-weight: 700; }
+
+  #caption { position: fixed; left: 0; right: 0; bottom: calc(var(--gb) + 118px); text-align: center; pointer-events: none; z-index: 9; opacity: 0;
+    transition: opacity .8s ease; text-shadow: 0 2px 16px rgba(0,0,0,.85); padding: 0 16px; }
+  #caption.show { opacity: 1; }
+  #caption b { font-size: clamp(18px, 2.4vw, 28px); letter-spacing: .04em; text-wrap: balance; } #caption span { display: block; font-size: 13px; color: var(--ink-dim); margin-top: 4px; }
+  #toast { position: fixed; left: 50%; top: var(--gt); transform: translate(-50%, -10px); background: rgba(16,20,30,.7); border: 1px solid var(--panel-line);
+    padding: 8px 16px; border-radius: 999px; font-size: 12.5px; opacity: 0; pointer-events: none; transition: opacity .4s ease, transform .4s ease; z-index: 12; white-space: nowrap; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #fail { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 24px; text-align: center; font-size: 14px; line-height: 1.7; }
+
+  @media (max-width: 900px) {
+    #guide { display: none; }
+    #ctrl { width: 204px; padding: 10px; }
+    #catalog { right: var(--gr); width: auto; bottom: calc(var(--gb) + 104px); padding: 8px; }
+    #catalog .head { display: none; }
+    #catGrid { grid-template-columns: repeat(12, 54px); overflow-x: auto; }
+    #timeline { left: var(--gl); }
+    #caption { bottom: calc(var(--gb) + 200px); }
+  }
+  @media (prefers-reduced-motion: reduce) { .panel, #caption, #toast, .switch, .switch::after { transition: none; } }
+</style>
+
+<canvas id="scene"></canvas>
+
+<div class="panel" id="ctrl">
+  <div class="head"><b>FIREWORKS NIGHT</b><span id="fps">— fps</span></div>
+  <button class="row" style="margin-bottom: 11px" id="btnHide"><span>UI 숨기기</span><kbd>H</kbd></button>
+  <div class="label">무대</div>
+  <div class="seg" id="stageSeg">
+    <button class="on" data-stage="winter">겨울 호수 마을</button>
+    <button data-stage="seoul">한강 야경 · 서울풍</button>
+    <button disabled>항구와 아치 다리 · 시드니풍<small>준비 중</small></button>
+  </div>
+  <div class="label">쇼 프로그램</div>
+  <div class="seg" id="showSeg" style="grid-template-columns: 1fr 1fr">
+    <button data-show="promise" class="on" id="showName">겨울밤의 약속</button>
+    <button data-show="endless">무한 모드</button>
+  </div>
+  <div class="label">하늘</div>
+  <div class="seg" id="skySeg" style="grid-template-columns: repeat(3, 1fr)">
+    <button data-sky="dusk">노을</button>
+    <button data-sky="blue" class="on">푸른 밤</button>
+    <button data-sky="night">한밤</button>
+  </div>
+  <button class="row" id="btnSound"><span>소리</span><span class="right"><kbd>M</kbd><span class="switch"></span></span></button>
+  <div class="vol" data-vol="sfx"><button aria-label="소리 음량 줄이기">−</button><input type="range" min="0" max="100" step="1" value="70" aria-label="소리 음량"><button aria-label="소리 음량 키우기">+</button><output>70</output></div>
+  <button class="row" id="btnMusic"><span>음악</span><span class="right"><kbd>N</kbd><span class="switch"></span></span></button>
+  <div class="vol" data-vol="music"><button aria-label="음악 음량 줄이기">−</button><input type="range" min="0" max="100" step="1" value="70" aria-label="음악 음량"><button aria-label="음악 음량 키우기">+</button><output>70</output></div>
+  <button class="row" id="btnCam"><span>쇼 카메라</span><span class="right"><kbd>C</kbd><span class="switch"></span></span></button>
+  <button class="row on" id="btnLabel"><span>이름표</span><span class="right"><kbd>L</kbd><span class="switch"></span></span></button>
+</div>
+
+<div class="panel" id="guide">
+  <div class="head"><b id="guideName">겨울밤의 약속</b><span>75초 · 4막</span></div>
+  <div id="actList"></div>
+</div>
+
+<div class="panel" id="catalog">
+  <div class="head"><b>불꽃 도감</b><span>하늘을 눌러 발사</span></div>
+  <div id="catGrid"></div>
+</div>
+
+<div class="panel" id="timeline">
+  <div class="tl-top"><button id="btnPlay" aria-label="재생 / 일시정지">❚❚</button><div id="tlName">겨울밤의 약속</div><div id="tlTime">0:00 / 1:15</div></div>
+  <div id="bar"><span id="knob"></span></div>
+  <div id="names"></div>
+</div>
+
+<div id="caption"><b></b><span></span></div>
+<div id="toast"></div>
+<div id="fail">Three.js 라이브러리를 불러오지 못했습니다.<br>인터넷 연결을 확인한 뒤 새로고침해 주세요.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function () {
+  'use strict';
+  if (!window.THREE || !THREE.OrbitControls) { document.getElementById('fail').style.display = 'flex'; return; }
+  const $ = function (id) { return document.getElementById(id); };
+  const clamp = function (v, a, b) { return Math.max(a, Math.min(b, v)); };
+  const col = function (hex) { return new THREE.Color(hex).convertSRGBToLinear(); };
+  let _seed = 20261231;
+  function rnd() { _seed = (_seed + 0x6D2B79F5) | 0; let t = Math.imul(_seed ^ (_seed >>> 15), 1 | _seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+  const rr = function (a, b) { return a + rnd() * (b - a); };
+  const R = Math.random;
+
+  /* =====================================================================
+   * 1. 렌더러 · 카메라
+   * ===================================================================== */
+  const canvas = $('scene');
+  const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.95;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 1, 5000);
+  const HOME = { pos: new THREE.Vector3(0, 34, 205), tgt: new THREE.Vector3(0, 46, -20) };
+  camera.position.copy(HOME.pos);
+  const controls = new THREE.OrbitControls(camera, canvas);
+  controls.target.copy(HOME.tgt);
+  controls.enableDamping = true; controls.dampingFactor = 0.06;
+  controls.maxPolarAngle = Math.PI * 0.7; controls.minDistance = 60; controls.maxDistance = 520;
+  controls.update();
+
+  /* =====================================================================
+   * 2. 하늘 · 조명
+   * ===================================================================== */
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false,
+    uniforms: { top: { value: new THREE.Color() }, bot: { value: new THREE.Color() } },
+    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 bot; varying vec3 vP; void main(){ float h = normalize(vP).y; float t = pow(smoothstep(-0.25, 0.75, h), 0.8); gl_FragColor = vec4(mix(bot, top, t), 1.0); }'
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(2400, 32, 16), skyMat); sky.frustumCulled = false; scene.add(sky);
+  const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.8, sizeAttenuation: false, transparent: true, opacity: 0.8, depthWrite: false });
+  (function () {
+    const n = 1100, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const y = 0.04 + R() * 0.96, r = Math.sqrt(1 - y * y), t = R() * 6.283; a[i * 3] = Math.cos(t) * r * 2200; a[i * 3 + 1] = y * 2200; a[i * 3 + 2] = Math.sin(t) * r * 2200; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+    const p = new THREE.Points(g, starMat); p.frustumCulled = false; scene.add(p);
+  })();
+  const hemi = new THREE.HemisphereLight(0x8fa8ff, 0x1a2040, 0.42); scene.add(hemi);
+  const moon = new THREE.DirectionalLight(0xb8ccff, 0.35); moon.position.set(-120, 220, 140); scene.add(moon);
+  const flashes = [0, 1, 2].map(function () { const l = new THREE.PointLight(0xffffff, 0, 520, 1.3); scene.add(l); return l; });
+  let flashIdx = 0;
+  const FLASH = new THREE.Color(0, 0, 0);          // 연기를 물들이는 현재 섬광 색
+
+  function glowTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.12)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+  const GLOW = glowTexture();
+
+  /* =====================================================================
+   * 3. 무대 : 겨울 호수 마을
+   * ===================================================================== */
+  let G = new THREE.Group(); scene.add(G); const winterG = G;                          // 무대마다 그룹 하나
+  const LK = { rx: 72, rz: 46 };
+  function inlet(x, z) { return z > 14 ? clamp((12.5 - Math.abs(x - 80)) / 2.5, 0, 1) : 0; }      // 호수에서 앞쪽으로 흘러나가는 물길 (다리가 놓이는 곳)
+  function hgt(x, z) {
+    let h = 0.6;
+    const t = Math.max(0, -z - 46); h += 0.3 * t + 0.0016 * t * t;
+    const pk = function (px, pz, ph, pr, e) { const d = Math.hypot(x - px, z - pz); return d < pr ? ph * Math.pow(1 - d / pr, e) : 0; };
+    h += pk(95, -150, 78, 64, 1.5) + pk(-115, -170, 52, 76, 1.4) + pk(-10, -205, 40, 84, 1.3);
+    h += Math.max(0, Math.abs(x) - 76) * 0.11 + Math.max(0, z - 50) * 0.04;
+    h += (Math.sin(x * 0.09 + 1.3) * Math.cos(z * 0.08) + Math.sin(x * 0.04 - z * 0.05)) * 0.5 * clamp(h / 6, 0.15, 1.6);
+    h = Math.max(0.6, h);
+    const le = (x / LK.rx) * (x / LK.rx) + (z / LK.rz) * (z / LK.rz), w = Math.max(clamp((1.12 - le) / 0.12, 0, 1), inlet(x, z));
+    return h * (1 - w) - 1.5 * w;
+  }
+  const batches = new Map(), _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
+  const B = function (w, h, d) { return new THREE.BoxGeometry(w, h, d); };
+  const C = function (a, b, h, n) { return new THREE.CylinderGeometry(a, b, h, n || 10); };
+  function put(mat, geo, x, y, z, ry, rz) {
+    _e.set(0, ry || 0, rz || 0); _q.setFromEuler(_e); _m4.compose(_v.set(x, y, z), _q, _s.set(1, 1, 1)); geo.applyMatrix4(_m4);
+    let a = batches.get(mat); if (!a) { a = []; batches.set(mat, a); } a.push(geo);
+  }
+  function flush() {
+    batches.forEach(function (list, mat) {
+      let nv = 0, ni = 0;
+      list.forEach(function (g) { nv += g.attributes.position.count; ni += g.index.count; });
+      const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+      let vo = 0, io = 0;
+      list.forEach(function (g) {
+        pos.set(g.attributes.position.array, vo * 3); nor.set(g.attributes.normal.array, vo * 3);
+        const a = g.index.array; for (let i = 0; i < a.length; i++) idx[io++] = a[i] + vo;
+        vo += g.attributes.position.count; g.dispose();
+      });
+      const out = new THREE.BufferGeometry();
+      out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); out.setIndex(new THREE.BufferAttribute(idx, 1));
+      const m = new THREE.Mesh(out, mat); m.matrixAutoUpdate = false; G.add(m);
+    });
+    batches.clear();
+  }
+  function gable(len, wd, ht) {                                  // 맞배지붕 (용마루가 x축, 바닥이 y=0)
+    const g = new THREE.CylinderGeometry(1, 1, len, 3, 1); g.rotateZ(Math.PI / 2); g.rotateX(-Math.PI / 2); g.scale(1, ht / 1.5, wd / 1.7320508); g.translate(0, ht / 3, 0);
+    return g;
+  }
+  const std = function (hex, rough, extra) { return new THREE.MeshStandardMaterial(Object.assign({ color: col(hex), roughness: rough === undefined ? 0.9 : rough, metalness: 0 }, extra || {})); };
+  const MAT = {
+    snow: std(0xf2f6ff, 0.85), pine: std(0x1f4a3a, 0.9, { flatShading: true }), trunk: std(0x4a3323), wood: std(0x7a5636), stone: std(0x8a8c96),
+    red: std(0xb5362c, 0.8), white: std(0xe9ecf2, 0.8), slate: std(0x48536a, 0.85, { flatShading: true }), dark: std(0x23262c, 0.6),
+    walls: [0xf2c9b0, 0xf7e3a8, 0xbfe0c8, 0xbcd6ee, 0xd6c4ee, 0xf4ede0].map(function (h) { return std(h, 0.85); }),
+    roofs: [0x8a4434, 0x77523a, 0x5a667a].map(function (h) { return std(h, 0.85, { flatShading: true }); }),
+    win: new THREE.MeshBasicMaterial({ color: 0xffc670 }), gold: new THREE.MeshBasicMaterial({ color: 0xffd98a })
+  };
+  const POINTS = {}, lampPts = [];                               // 발사 지점, 불빛 번짐 위치
+
+  (function buildStage() {
+    // 지형
+    const NX = 110, NZ = 100, X0 = -230, X1 = 230, Z0 = -250, Z1 = 160, nv = (NX + 1) * (NZ + 1), tp = new Float32Array(nv * 3), tc = new Float32Array(nv * 3), ti = [];
+    for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) {
+      const x = X0 + (X1 - X0) * i / NX, z = Z0 + (Z1 - Z0) * j / NZ, h = hgt(x, z), o = j * (NX + 1) + i;
+      const sl = Math.hypot(hgt(x + 1.5, z) - hgt(x - 1.5, z), hgt(x, z + 1.5) - hgt(x, z - 1.5)) / 3, rk = clamp((sl - 0.75) / 0.5, 0, 1) * clamp((h - 8) / 10, 0, 1);
+      tp[o * 3] = x; tp[o * 3 + 1] = h; tp[o * 3 + 2] = z;
+      tc[o * 3] = 0.9 * (1 - rk) + 0.3 * rk; tc[o * 3 + 1] = 0.93 * (1 - rk) + 0.31 * rk; tc[o * 3 + 2] = 1.0 * (1 - rk) + 0.38 * rk;
+      if (i < NX && j < NZ) ti.push(o, o + NX + 1, o + 1, o + 1, o + NX + 1, o + NX + 2);
+    }
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.BufferAttribute(tp, 3)); tg.setAttribute('color', new THREE.BufferAttribute(tc, 3)); tg.setIndex(new THREE.BufferAttribute(new Uint16Array(ti), 1)); tg.computeVertexNormals();
+    G.add(new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 })));
+    // 디오라마 바깥을 가리는 어두운 눈밭
+    const far = new THREE.Mesh(new THREE.RingGeometry(150, 2400, 48, 1), std(0x9aa6c4, 1)); far.rotation.x = -Math.PI / 2; far.position.y = 0.2; G.add(far);
+
+    // 마을 : 비탈의 네 줄
+    [-55, -64, -73, -82].forEach(function (z, row) {
+      for (let x = -60 + (row % 2) * 4; x <= 60; x += rr(8.2, 9.4)) {
+        if (Math.abs(x) < ((row === 1 || row === 2) ? 8 : 2)) continue;
+        const w = rr(5.2, 6.4), d = rr(4.4, 5.2), h = rr(4.2, 6.4), zz = z + rr(-0.8, 0.8), y = hgt(x, zz), rh = d * 0.72;
+        put(MAT.stone, B(w + 0.3, 3, d + 0.3), x, y - 1.2, zz); put(MAT.walls[Math.floor(rnd() * 6)], B(w, h, d), x, y + 0.3 + h / 2, zz);
+        put(MAT.roofs[Math.floor(rnd() * 3)], gable(w + 0.8, d + 1.0, rh), x, y + 0.3 + h, zz); put(MAT.snow, gable(w + 0.9, (d + 1.0) * 0.9, rh * 0.94), x, y + 0.5 + h, zz);
+        const nw = Math.round(w / 2.2);
+        for (let k = 0; k < nw; k++) for (let f = 0; f < (h > 5 ? 2 : 1); f++) if (rnd() < 0.85) put(MAT.win, B(0.9, 1.0, 0.1), x + (k - (nw - 1) / 2) * 2.0, y + 1.6 + f * 2.2, zz + d / 2 + 0.03);
+        put(MAT.stone, B(0.6, rh * 0.9, 0.6), x + w * 0.22, y + 0.3 + h + rh * 0.6, zz); put(MAT.snow, B(0.72, 0.12, 0.72), x + w * 0.22, y + 0.3 + h + rh * 1.06, zz);
+        lampPts.push(x, y + 2.4, zz + d / 2 + 1.2);
+      }
+    });
+    // 교회 (마을 한가운데)
+    (function () {
+      const x = 0, z = -68, y = hgt(x, z);
+      put(MAT.stone, B(6.4, 4, 10.4), x, y - 1.5, z); put(MAT.white, B(6, 7, 10), x, y + 3.9, z);
+      const r1 = gable(10.6, 7.2, 4.6); r1.rotateY(Math.PI / 2); put(MAT.slate, r1, x, y + 7.4, z);
+      const r2 = gable(10.7, 6.5, 4.3); r2.rotateY(Math.PI / 2); put(MAT.snow, r2, x, y + 7.7, z);
+      put(MAT.white, B(3.6, 15, 3.6), x, y + 7.9, z + 5.4);
+      const s1 = new THREE.ConeGeometry(2.9, 12.5, 4); s1.rotateY(Math.PI / 4); put(MAT.slate, s1, x, y + 21.6, z + 5.4);
+      const s2 = new THREE.ConeGeometry(1.2, 5, 4); s2.rotateY(Math.PI / 4); put(MAT.snow, s2, x, y + 25.6, z + 5.4);
+      put(MAT.gold, B(0.16, 1.6, 0.16), x, y + 28.6, z + 5.4); put(MAT.gold, B(0.9, 0.16, 0.16), x, y + 28.8, z + 5.4);
+      [-1, 1].forEach(function (s) { put(MAT.win, B(0.6, 3, 0.1), x + s * 0.8, y + 10.5, z + 7.23); });
+      put(MAT.win, C(0.7, 0.7, 0.1, 14).rotateX(Math.PI / 2), x, y + 14, z + 7.23);
+      POINTS.spire = [x, y + 29.5, z + 5.4]; lampPts.push(x, y + 11, z + 8.5);
+    })();
+    // 호수 섬과 발사대, 선착장
+    put(MAT.snow, C(4.6, 5.6, 1.6, 18), 0, 0.4, 0); put(MAT.wood, B(3.4, 0.7, 2.0), 0, 1.5, 0);
+    for (let k = 0; k < 5; k++) put(MAT.dark, C(0.2, 0.2, 1.6, 8), -1.2 + k * 0.6, 2.4, 0);
+    POINTS.island = [0, 3.2, 0];
+    put(MAT.wood, B(2.6, 0.4, 13), -28, 0.9, -36); put(MAT.snow, B(2.7, 0.12, 13), -28, 1.16, -36);
+    [-41, -36, -31].forEach(function (z) { [-1.1, 1.1].forEach(function (o) { put(MAT.wood, B(0.3, 2.4, 0.3), -28 + o, 0, z); }); });
+    POINTS.pier = [-28, 1.6, -30.5];
+    // 붉은 아치 다리 (앞쪽 물길 위)
+    const BR = { x0: 64, x1: 96, z: 62, y: function (s) { return 2.2 + 10.5 * (1 - s * s); } };
+    for (let k = 0; k < 12; k++) {
+      const s0 = -1 + k / 6, s1 = -1 + (k + 1) / 6, xa = 80 + s0 * 16, xb = 80 + s1 * 16, ya = BR.y(s0), yb = BR.y(s1), len = Math.hypot(xb - xa, yb - ya) + 0.05, ang = Math.atan2(yb - ya, xb - xa);
+      put(MAT.red, B(len, 0.4, 3.6), (xa + xb) / 2, (ya + yb) / 2, BR.z, 0, ang); put(MAT.snow, B(len, 0.12, 2.6), (xa + xb) / 2, (ya + yb) / 2 + 0.26, BR.z, 0, ang);
+      [-1.7, 1.7].forEach(function (o) { put(MAT.red, B(len, 0.18, 0.18), (xa + xb) / 2, (ya + yb) / 2 + 1.3, BR.z + o, 0, ang); put(MAT.red, B(0.2, 1.2, 0.2), xa, ya + 0.7, BR.z + o); });
+    }
+    POINTS.bridge = BR;
+    // 호숫가 발사 지점과 가로등
+    POINTS.west = [-56, 1.4, 4]; POINTS.east = [54, 1.4, -6]; POINTS.villageW = [-40, hgt(-40, -50) + 1, -50]; POINTS.villageE = [40, hgt(40, -50) + 1, -50];
+    POINTS.peak = [95, hgt(95, -150) + 1, -150];
+    POINTS.shore = [];
+    for (let k = 0; k < 18; k++) {
+      const a = k / 18 * 6.283, x = Math.cos(a) * LK.rx * 1.1, z = Math.sin(a) * LK.rz * 1.13;
+      if (inlet(x, z) > 0) { POINTS.shore.push([x, 1.2, z]); continue; }
+      const y = hgt(x, z); POINTS.shore.push([x, y + 0.6, z]);
+      put(MAT.dark, C(0.12, 0.16, 4.4, 6), x, y + 2.2, z); put(MAT.gold, new THREE.SphereGeometry(0.36, 8, 6), x, y + 4.6, z); lampPts.push(x, y + 4.6, z);
+    }
+    // 침엽수
+    for (let i = 0, n = 0; i < 2600 && n < 300; i++) {
+      const x = rr(-220, 220), z = rr(-235, 150), h = hgt(x, z);
+      if (h < 0.7 || h > 58 || (Math.abs(x) < 68 && z < -46 && z > -92) || (Math.abs(x - 80) < 17 && z > 8)) continue;
+      if (Math.hypot(hgt(x + 1, z) - hgt(x - 1, z), hgt(x, z + 1) - hgt(x, z - 1)) / 2 > 1.0) continue;
+      const s = rr(1.6, 3.4);
+      put(MAT.trunk, C(0.14 * s, 0.2 * s, 0.9 * s, 5), x, h + 0.4 * s, z);
+      put(MAT.pine, new THREE.ConeGeometry(1.0 * s, 1.8 * s, 7), x, h + 1.6 * s, z, rnd() * 6); put(MAT.pine, new THREE.ConeGeometry(0.75 * s, 1.5 * s, 7), x, h + 2.6 * s, z, rnd() * 6);
+      put(MAT.snow, new THREE.ConeGeometry(0.62 * s, 1.0 * s, 7), x, h + 2.05 * s, z, rnd() * 6); put(MAT.snow, new THREE.ConeGeometry(0.44 * s, 0.9 * s, 7), x, h + 3.0 * s, z, rnd() * 6);
+      n++;
+    }
+    flush();
+  })();
+
+  // 빙판 (불꽃이 비치는 면)
+  const iceMat = new THREE.MeshStandardMaterial({ color: col(0x2a4578), roughness: 0.25, metalness: 0.2, transparent: true, opacity: 0.86, depthWrite: false });
+  const ice = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), iceMat); ice.rotation.x = -Math.PI / 2; ice.position.set(10, 0, 40); ice.renderOrder = 1; G.add(ice);
+  // 창문 · 가로등 불빛 번짐
+  (function () {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(lampPts), 3));
+    const p = new THREE.Points(g, new THREE.PointsMaterial({ map: GLOW, color: 0xffc27a, size: 13, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+    p.frustumCulled = false; G.add(p);
+  })();
+  // 내리는 눈
+  const SN = 1100, snArr = new Float32Array(SN * 3), snV = new Float32Array(SN), snGeo = new THREE.BufferGeometry(), snAttr = new THREE.BufferAttribute(snArr, 3);
+  for (let i = 0; i < SN; i++) { snArr[i * 3] = (R() * 2 - 1) * 210; snArr[i * 3 + 1] = R() * 130; snArr[i * 3 + 2] = -40 + (R() * 2 - 1) * 190; snV[i] = 4 + R() * 5; }
+  snGeo.setAttribute('position', snAttr);
+  const snPts = new THREE.Points(snGeo, new THREE.PointsMaterial({ map: GLOW, color: 0xffffff, size: 1.6, transparent: true, opacity: 0.7, depthWrite: false })); snPts.frustumCulled = false; G.add(snPts);
+  // 오로라 (세 겹)
+  const AUR = { base: 0.7, boost: 0, mats: [] };
+  [[-330, 150, 0.0, 1.0, 110], [-400, 205, 2.1, 0.7, 130], [-270, 120, 4.3, 1.4, 84]].forEach(function (a) {
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { time: { value: 0 }, op: { value: 0 }, spd: { value: a[3] }, seed: { value: a[2] } },
+      vertexShader: [
+        'uniform float time; uniform float spd; uniform float seed; varying vec2 vUv;',
+        'void main(){ vUv = uv; vec3 p = position;',
+        '  p.z += sin(p.x * 0.012 + time * 0.12 * spd + seed) * 40.0 + sin(p.x * 0.03 - time * 0.2 * spd + seed * 2.0) * 13.0;',
+        '  p.y += sin(p.x * 0.009 + time * 0.1 + seed) * 8.0;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }'].join('\n'),
+      fragmentShader: [
+        'uniform float time; uniform float op; uniform float spd; uniform float seed; varying vec2 vUv;',
+        'void main(){ float x = vUv.x; float flow = time * 0.25 * spd;',
+        '  float band = 0.5 + 0.5 * sin(x * 22.0 + flow + sin(x * 6.0 - flow * 0.6 + seed) * 3.0);',
+        '  float rays = 0.55 + 0.45 * sin(x * 170.0 + flow * 5.0 + sin(x * 31.0 + seed) * 2.0);',
+        '  float edge = smoothstep(0.0, 0.1, x) * (1.0 - smoothstep(0.9, 1.0, x));',
+        '  float vert = smoothstep(0.0, 0.1, vUv.y) * (1.0 - smoothstep(0.25, 1.0, vUv.y));',
+        '  vec3 c = mix(vec3(0.2, 1.0, 0.5), vec3(0.1, 0.85, 0.9), smoothstep(0.1, 0.4, vUv.y));',
+        '  c = mix(c, vec3(0.75, 0.35, 1.0), smoothstep(0.4, 0.75, vUv.y)); c = mix(c, vec3(1.0, 0.45, 0.75), smoothstep(0.75, 1.0, vUv.y));',
+        '  gl_FragColor = vec4(c, band * band * rays * vert * edge * op); }'].join('\n')
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(760, a[4], 80, 1), mat); m.position.set(0, a[1], a[0]); m.rotation.x = 0.2; m.frustumCulled = false; G.add(m); AUR.mats.push(mat);
+  });
+
+  /* =====================================================================
+   * 4. 불꽃 엔진 : 하나의 Points 풀
+   * ===================================================================== */
+  const N = 22000, GY = 0.2;
+  const pos = new Float32Array(N * 3), colr = new Float32Array(N * 3), siz = new Float32Array(N), vel = new Float32Array(N * 3), base = new Float32Array(N * 3), col2 = new Float32Array(N * 3);
+  const life = new Float32Array(N), maxL = new Float32Array(N), drag = new Float32Array(N), grav = new Float32Array(N), size0 = new Float32Array(N), aux = new Float32Array(N), aux2 = new Float32Array(N), flag = new Uint8Array(N);
+  for (let i = 0; i < N; i++) pos[i * 3 + 1] = -9999;
+  const F_TRAIL = 1, F_CROSS = 2, F_STROBE = 3, F_CHANGE = 4, F_SMOKE = 5;
+  const pGeo = new THREE.BufferGeometry(), pPos = new THREE.BufferAttribute(pos, 3), pCol = new THREE.BufferAttribute(colr, 3), pSiz = new THREE.BufferAttribute(siz, 1);
+  pGeo.setAttribute('position', pPos); pGeo.setAttribute('aColor', pCol); pGeo.setAttribute('aSize', pSiz);
+  function sparkMat(dim, mirror) {
+    return new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      uniforms: { scale: { value: 1000 }, dim: { value: dim }, reg: { value: new THREE.Vector4(74, 47.5, 0, 0) } },
+      depthTest: !mirror,
+      vertexShader: 'uniform float scale; uniform float dim; attribute vec3 aColor; attribute float aSize; varying vec3 vC; varying vec2 vH; varying float vS; void main(){ vS = step(20.0, aSize); vC = aColor * dim; vec4 wp = modelMatrix * vec4(position, 1.0); vec3 dd = wp.xyz - cameraPosition; vH = cameraPosition.xz + dd.xz * (cameraPosition.y / max(0.001, -dd.y)); vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = max(2.0, aSize * scale / max(1.0, -mv.z)); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform vec4 reg; varying vec3 vC; varying vec2 vH; varying float vS; void main(){ ' + (mirror ? 'if (reg.w < 0.5) { vec2 e = vH / reg.xy; if (dot(e, e) > 1.0) discard; } else if (abs(vH.y - reg.x) > reg.y) discard; ' : '') + 'float d = length(gl_PointCoord - 0.5) * 2.0; float m = max(vC.r, max(vC.g, vC.b)); float core = smoothstep(0.42, 0.14, d); float halo = pow(max(0.0, 1.0 - d), 3.0) * 0.3; float soft = pow(max(0.0, 1.0 - d), 2.0); vec3 sharp = vC * (core * 1.5 + halo) + vec3(m) * core * core * 0.55; gl_FragColor = vec4(mix(sharp, vC * soft, vS), 1.0); }'
+    });
+  }
+  const extraMats = [];
+  const matMain = sparkMat(1), matRefl = sparkMat(0.3, true);
+  const sparks = new THREE.Points(pGeo, matMain); sparks.frustumCulled = false; sparks.renderOrder = 3; scene.add(sparks);
+  const refl = new THREE.Points(pGeo, matRefl); refl.frustumCulled = false; refl.scale.y = -1; refl.renderOrder = 2; scene.add(refl);      // 빙판에 비친 불꽃
+  let head = 0;
+  function spawn(x, y, z, vx, vy, vz, c, lf, sz, dg, gv, fl, a1, a2, c2) {
+    const i = head, o = i * 3; head = (head + 1) % N;
+    pos[o] = x; pos[o + 1] = y; pos[o + 2] = z; vel[o] = vx; vel[o + 1] = vy; vel[o + 2] = vz;
+    base[o] = c[0]; base[o + 1] = c[1]; base[o + 2] = c[2];
+    if (c2) { col2[o] = c2[0]; col2[o + 1] = c2[1]; col2[o + 2] = c2[2]; }
+    life[i] = lf; maxL[i] = lf; size0[i] = sz; siz[i] = sz; drag[i] = dg; grav[i] = gv; flag[i] = fl || 0; aux[i] = a1 || 0; aux2[i] = a2 || 0;
+    return i;
+  }
+  function updateParticles(dt) {
+    for (let i = 0; i < N; i++) {
+      let l = life[i]; if (l <= 0) continue;
+      const o = i * 3; l -= dt;
+      if (l <= 0 || pos[o + 1] < GY) { life[i] = 0; pos[o + 1] = -9999; siz[i] = 0; continue; }
+      life[i] = l;
+      const fl = flag[i], f = l / maxL[i], age = maxL[i] - l, dr = Math.max(0, 1 - drag[i] * dt);
+      vel[o] *= dr; vel[o + 1] = vel[o + 1] * dr - grav[i] * dt; vel[o + 2] *= dr;
+      pos[o] += vel[o] * dt; pos[o + 1] += vel[o + 1] * dt; pos[o + 2] += vel[o + 2] * dt;
+      let b = f < 0.3 ? f / 0.3 : 1, r = base[o], g = base[o + 1], bl = base[o + 2];
+      if (fl === F_TRAIL) {                                      // 꼬리를 끄는 별
+        aux[i] += dt * aux2[i];
+        while (aux[i] >= 1) { aux[i] -= 1; spawn(pos[o], pos[o + 1], pos[o + 2], vel[o] * 0.04, vel[o + 1] * 0.04, vel[o + 2] * 0.04, [r * 0.75, g * 0.6, bl * 0.5], 0.3 + R() * 0.4, size0[i] * 0.42, 0.5, 1.2); }
+        b *= 0.8 + 0.2 * Math.sin(age * 40 + i);
+      } else if (fl === F_CROSS) {                               // 십자 : 한 번 더 갈라짐
+        if (age >= aux[i]) {
+          const vx = vel[o], vy = vel[o + 1], vz = vel[o + 2], L = Math.hypot(vx, vy, vz) || 1, ux = vx / L, uy = vy / L, uz = vz / L;
+          let ax = uy, ay = -ux, az = 0; const aL = Math.hypot(ax, ay) || 1; ax /= aL; ay /= aL;
+          const bx = uy * az - uz * ay, by = uz * ax - ux * az, bz = ux * ay - uy * ax, sp = 15 * aux2[i];
+          [[ax, ay, az], [-ax, -ay, -az], [bx, by, bz], [-bx, -by, -bz]].forEach(function (d) { spawn(pos[o], pos[o + 1], pos[o + 2], d[0] * sp, d[1] * sp, d[2] * sp, [r, g, bl], 0.8 + R() * 0.3, size0[i] * 0.85, 1.6, 3, F_TRAIL, 0, 30); });
+          life[i] = 0; pos[o + 1] = -9999; siz[i] = 0; SFX.tick(pos[o], pos[o + 2]); continue;
+        }
+      } else if (fl === F_STROBE) {                              // 반짝이
+        b *= Math.sin(i * 12.9898 + age * (16 + (i % 7))) > 0.55 ? 1.6 : 0.04;
+      } else if (fl === F_CHANGE) {                              // 색 변화
+        const m = clamp((age / maxL[i] - 0.3) / 0.2, 0, 1); r += (col2[o] - r) * m; g += (col2[o + 1] - g) * m; bl += (col2[o + 2] - bl) * m;
+      } else if (fl === F_SMOKE) {                               // 연기 : 다음 불꽃 빛에 물든다
+        b = Math.sin(f * Math.PI) * 0.5; r = 0.016 + FLASH.r * 0.1; g = 0.016 + FLASH.g * 0.1; bl = 0.022 + FLASH.b * 0.1; siz[i] = size0[i] * (1.6 - f * 0.6);
+      }
+      colr[o] = r * b; colr[o + 1] = g * b; colr[o + 2] = bl * b;
+    }
+    pPos.needsUpdate = true; pCol.needsUpdate = true; pSiz.needsUpdate = true;
+  }
+
+  const PAL = { R: [1, 0.22, 0.28], G: [0.25, 1, 0.5], B: [0.3, 0.65, 1], P: [0.7, 0.42, 1], K: [1, 0.42, 0.78], Y: [1, 0.78, 0.32], W: [1, 1, 1], S: [0.82, 0.9, 1], O: [1, 0.5, 0.18], C: [0.25, 0.95, 0.95] };
+  const TYPES = ['모란', '국화', '2겹', '색 변화', '버드나무', '야자수', '고리', '하트', '십자', '반짝이', '분수', '폭포'];
+  const T = { PEONY: 0, CHRYS: 1, DOUBLE: 2, CHANGE: 3, WILLOW: 4, PALM: 5, RING: 6, HEART: 7, CROSS: 8, STROBE: 9, FOUNTAIN: 10, FALL: 11 };
+  const _rot = new THREE.Matrix4(), _d = new THREE.Vector3();
+  function shell(n, x, y, z, v, c, lf, sz, dg, gv, fl, a1, a2, c2, jit) {     // 고르게 퍼지는 구형
+    _rot.makeRotationFromEuler(_e.set(R() * 6.283, R() * 6.283, 0));
+    for (let i = 0; i < n; i++) {
+      const yy = 1 - 2 * (i + 0.5) / n, rad = Math.sqrt(1 - yy * yy), ph = i * 2.399963;
+      _d.set(Math.cos(ph) * rad, yy, Math.sin(ph) * rad).applyMatrix4(_rot);
+      const sp = v * (1 - (jit || 0.06) * R());
+      spawn(x, y, z, _d.x * sp, _d.y * sp, _d.z * sp, c, lf * (0.85 + 0.3 * R()), sz, dg, gv, fl, typeof a1 === 'function' ? a1() : a1, a2, c2);
+    }
+  }
+  function burst(type, x, y, z, c, c2, S) {
+    c2 = c2 || PAL.W;
+    switch (type) {
+      case T.PEONY: shell(Math.round(170 * S), x, y, z, 46 * S, c, 1.8, 3.2 * S, 1.7, 5); break;
+      case T.CHRYS: shell(Math.round(95 * S), x, y, z, 48 * S, c, 2.1, 3.0 * S, 1.6, 5, F_TRAIL, 0, 26); shell(40, x, y, z, 12 * S, PAL.W, 0.7, 2.6, 2.2, 2); break;
+      case T.DOUBLE: shell(Math.round(160 * S), x, y, z, 50 * S, c, 1.9, 3.2 * S, 1.7, 5); shell(Math.round(80 * S), x, y, z, 24 * S, c2, 1.7, 3.0 * S, 1.7, 4); break;
+      case T.CHANGE: shell(Math.round(170 * S), x, y, z, 46 * S, c, 2.4, 3.2 * S, 1.6, 5, F_CHANGE, 0, 0, c2); break;
+      case T.WILLOW: shell(Math.round(100 * S), x, y, z, 27 * S, PAL.Y, 4.0, 2.7 * S, 0.75, 7, F_TRAIL, 0, 20, null, 0.3); break;
+      case T.PALM:
+        for (let k = 0; k < 10; k++) { const a = k / 10 * 6.283 + R() * 0.3, el = 0.5 + R() * 0.45, sp = 44 * S; spawn(x, y, z, Math.cos(a) * Math.sin(el) * sp, Math.cos(el) * sp, Math.sin(a) * Math.sin(el) * sp, c, 2.6, 5 * S, 1.1, 10, F_TRAIL, 0, 60); }
+        shell(36, x, y, z, 13 * S, c2, 0.8, 2.6, 2, 3); break;
+      case T.RING: {
+        _rot.makeRotationFromEuler(_e.set(0.5 + R() * 0.8, R() * 6.283, R() * 0.6));
+        for (let i = 0; i < 84; i++) { const a = i / 84 * 6.283; _d.set(Math.cos(a), 0, Math.sin(a)).applyMatrix4(_rot); spawn(x, y, z, _d.x * 44 * S, _d.y * 44 * S, _d.z * 44 * S, c, 2.0, 3.3 * S, 1.7, 3.5); }
+        shell(50, x, y, z, 15 * S, c2, 1.6, 3, 1.7, 3); break;
+      }
+      case T.HEART: {
+        const yaw = Math.atan2(camera.position.x - x, camera.position.z - z) + (R() - 0.5) * 0.5, cx = Math.cos(yaw), sx = Math.sin(yaw);
+        for (let i = 0; i < 130; i++) {
+          const t = i / 130 * 6.283, s3 = Math.sin(t), hx = 16 * s3 * s3 * s3, hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t), k = 2.9 * S;
+          spawn(x, y, z, hx * cx * k, hy * k + 3, -hx * sx * k, c, 2.3, 3.4 * S, 1.7, 2.4);
+        }
+        break;
+      }
+      case T.CROSS: shell(Math.round(30 * S), x, y, z, 42 * S, c, 2, 3.6 * S, 1.6, 4, F_CROSS, function () { return 0.5 + R() * 0.12; }, S); break;
+      case T.STROBE: shell(Math.round(150 * S), x, y, z, 30 * S, PAL.W, 3.8, 3.0 * S, 1.5, 2.2, F_STROBE, 0, 0, null, 0.5); break;
+    }
+    for (let k = 0; k < 4; k++) spawn(x + (R() - 0.5) * 14 * S, y + (R() - 0.5) * 10 * S, z + (R() - 0.5) * 14 * S, 1.5 + R() * 2, 0.6, (R() - 0.5) * 2, PAL.W, 4 + R() * 2, 105 * S, 0.2, -0.1, F_SMOKE);
+    const L = flashes[flashIdx]; flashIdx = (flashIdx + 1) % flashes.length;                     // 주변을 불꽃 색으로 번쩍
+    L.position.set(x, y, z); L.color.setRGB(c[0], c[1], c[2]); L.intensity = 2.6 * S;
+    FLASH.setRGB(Math.max(FLASH.r, c[0] * S), Math.max(FLASH.g, c[1] * S), Math.max(FLASH.b, c[2] * S));
+    SFX.burst(type, S, x, y, z);
+  }
+  const rockets = [], emitters = [];
+  function launch(type, from, to, c, c2, S, dur) {
+    S = S || 1; c = c || PAL.W;
+    if (type === T.FOUNTAIN) { emitters.push({ k: 0, p: from, c: c, t: 0, dur: dur || 4, S: S }); SFX.hiss(dur || 4, from[0], from[2], 0.5); return; }
+    if (type === T.FALL) { emitters.push({ k: 1, c: c, t: 0, dur: dur || 8, S: S }); SFX.hiss(dur || 8, ST.fallSfx[0], ST.fallSfx[1], 1); return; }
+    const dist = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+    rockets.push({ from: from, to: to, t: 0, T: 0.9 + dist / 150, type: type, c: c, c2: c2, S: S });
+    SFX.launch(from[0], from[1], from[2], S);
+  }
+  const TRAILC = [1, 0.72, 0.4];
+  function updateShow(dt) {
+    for (let k = rockets.length - 1; k >= 0; k--) {
+      const r = rockets[k]; r.t += dt;
+      const u = Math.min(1, r.t / r.T), e = 1 - (1 - u) * (1 - u), x = r.from[0] + (r.to[0] - r.from[0]) * e + Math.sin(r.t * 9 + k) * 0.5 * (1 - u), y = r.from[1] + (r.to[1] - r.from[1]) * e, z = r.from[2] + (r.to[2] - r.from[2]) * e;
+      spawn(x, y, z, 0, 0, 0, [1, 0.92, 0.75], 0.07, 4.2 * r.S, 0, 0);
+      for (let j = 0; j < 2; j++) spawn(x, y, z, (R() - 0.5) * 3, -4 - R() * 6, (R() - 0.5) * 3, TRAILC, 0.3 + R() * 0.35, 1.9, 1, 2);
+      if (u >= 1) { burst(r.type, r.to[0], r.to[1], r.to[2], r.c, r.c2, r.S); rockets.splice(k, 1); }
+    }
+    for (let k = emitters.length - 1; k >= 0; k--) {
+      const m = emitters[k]; m.t += dt;
+      const fade = clamp(Math.min(m.t / 0.4, (m.dur - m.t) / 0.6), 0, 1);
+      if (m.k === 0) {                                           // 분수
+        for (let j = 0, n = Math.round(260 * dt * fade * m.S); j < n; j++) { const a = R() * 6.283, sp = R() * 9; spawn(m.p[0], m.p[1], m.p[2], Math.cos(a) * sp, 26 + R() * 16 * m.S, Math.sin(a) * sp, m.c, 1.2 + R() * 0.7, 2.0, 0.5, 17, R() < 0.12 ? F_STROBE : 0); }
+      } else {                                                   // 다리에서 떨어지는 폭포
+        for (let j = 0, n = Math.round(620 * dt * fade); j < n; j++) { const fp = ST.fall(R() * 2 - 1); spawn(fp[0], fp[1], fp[2], (R() - 0.5) * 1.5, -R() * 2, (R() - 0.5) * 1.5, m.c, 1.7 + R() * 0.9, 1.8, 1.1, 10, R() < 0.08 ? F_STROBE : 0); }
+      }
+      if (m.t >= m.dur) emitters.splice(k, 1);
+    }
+    for (let i = 0; i < flashes.length; i++) flashes[i].intensity = Math.max(0, flashes[i].intensity - dt * 9);       // 약 0.3초 뒤 사라짐
+    FLASH.multiplyScalar(Math.max(0, 1 - dt * 2.2));
+  }
+
+  /* =====================================================================
+   * 5. 소리 : Web Audio 합성 (발사음 · 폭발음 · 탁탁 튀는 소리)
+   * ===================================================================== */
+  const _pv = new THREE.Vector3();
+  const SFX = (function () {
+    // 발진기(삐- 소리가 나는 전자음)를 쓰지 않고, 잡음을 깎아 만든 "녹음 같은" 파형을 미리 구워 두었다가 재생한다.
+    let ctx = null, master = null, wet = null, noise = null, on = false, voices = 0, level = 0.7, clk = null; const booms = [], thumps = [], crk = [];
+    const TAU = 6.2831853, lpA = function (f, sr) { return 1 - Math.exp(-TAU * f / sr); };
+    function finish(buf, o, peakTo, fadeS) {
+      const sr = buf.sampleRate, n = o.length, fn = Math.floor(sr * fadeS); let pk = 0;
+      for (let i = 0; i < n; i++) { const a = Math.abs(o[i]); if (a > pk) pk = a; }
+      const k = peakTo / (pk || 1); for (let i = 0; i < n; i++) o[i] *= k * (i > n - fn ? (n - i) / fn : 1);
+      buf.getChannelData(0).set(o); return buf;
+    }
+    function mkBoom() {                                            // 폭발 한 발 : 충격파 → 몸통 → 지형에 부딪힌 반사음 → 긴 울림
+      const sr = ctx.sampleRate, n = Math.floor(sr * 3.4), o = new Float32Array(n), dn = Math.floor(sr * 0.5), dry = new Float32Array(dn);
+      const aMid = lpA(700 + Math.random() * 500, sr), aLow = lpA(150 + Math.random() * 90, sr), tB = 0.12 + Math.random() * 0.08; let m = 0, l1 = 0, l2 = 0;
+      for (let i = 0; i < dn; i++) {
+        const t = i / sr, w = Math.random() * 2 - 1;
+        const crack = w * Math.exp(-t / 0.0025) * 0.9 + 1.1 * Math.exp(-t / 0.0008) - 0.55 * Math.exp(-t / 0.005) * (1 - Math.exp(-t / 0.0008));
+        m += aMid * (w - m); l1 += aLow * (w - l1); l2 += aLow * (l1 - l2);
+        dry[i] = crack * 0.7 + m * Math.exp(-t / 0.05) * 1.7 + l2 * (1 - Math.exp(-t / 0.003)) * Math.exp(-t / tB) * 16;
+      }
+      o.set(dry);
+      for (let e = 0; e < 7; e++) {                                // 멀수록 늦고, 작고, 둔한 반사음
+        const d = Math.floor(sr * (0.14 + e * 0.17 + Math.random() * 0.12)), g = 0.42 * Math.pow(0.63, e), a = lpA(1500 * Math.pow(0.72, e), sr); let s = 0;
+        for (let i = 0; i < dn && d + i < n; i++) { s += a * (dry[i] - s); o[d + i] += s * g; }
+      }
+      const aR = lpA(110, sr), p1 = Math.random() * 6, p2 = Math.random() * 6; let r1 = 0, r2 = 0;
+      for (let i = 0; i < n; i++) { const t = i / sr; r1 += aR * (Math.random() * 2 - 1 - r1); r2 += aR * (r1 - r2); o[i] += r2 * (1 - Math.exp(-t / 0.06)) * Math.exp(-t / 0.8) * 9 * (0.7 + 0.3 * Math.sin(t * 7.3 + p1) * Math.sin(t * 2.1 + p2)); }
+      return finish(ctx.createBuffer(1, n, sr), o, 0.92, 0.3);
+    }
+    function mkCrackle(dur, n) {                                   // 타닥타닥 : 크기와 밝기가 제각각인 작은 파열음 n개를 한 파형에 미리 구워 둔다
+      const sr = ctx.sampleRate, len = Math.floor(sr * dur), o = new Float32Array(len);
+      for (let i = 0; i < n; i++) {
+        const p = Math.floor(Math.random() * (len - sr * 0.06)), amp = 0.25 + Math.random() * Math.random() * 1.1, tau = sr * (0.004 + Math.random() * 0.009), m = Math.floor(tau * 5);
+        const aH = lpA(1500 + Math.random() * 1500, sr), aL = lpA(4500 + Math.random() * 5000, sr); let h = 0, l = 0;
+        for (let j = 0; j < m; j++) { const w = Math.random() * 2 - 1; h += aH * (w - h); l += aL * ((w - h) - l); o[p + j] += l * amp * Math.exp(-j / tau) * Math.min(1, j / 8); }
+      }
+      const b = ctx.createBuffer(1, len, sr); b.getChannelData(0).set(o); return b;
+    }
+    function mkThump() {                                           // 발사통에서 나가는 둔탁한 "퉁"
+      const sr = ctx.sampleRate, n = Math.floor(sr * 0.7), o = new Float32Array(n), a1 = lpA(260 + Math.random() * 120, sr), a2 = lpA(85, sr); let x = 0, y1 = 0, y2 = 0;
+      for (let i = 0; i < n; i++) { const t = i / sr, w = Math.random() * 2 - 1; x += a1 * (w - x); y1 += a2 * (w - y1); y2 += a2 * (y1 - y2); o[i] = x * Math.exp(-t / 0.035) * 2 + y2 * (1 - Math.exp(-t / 0.004)) * Math.exp(-t / 0.11) * 14 + w * Math.exp(-t / 0.004) * 0.25; }
+      return finish(ctx.createBuffer(1, n, sr), o, 0.85, 0.1);
+    }
+    function init() {
+      if (ctx) return true;
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
+      ctx = new AC(); const sr = ctx.sampleRate;
+      master = ctx.createGain(); master.gain.value = level * 1.3;
+      const comp = ctx.createDynamicsCompressor();             // 겹쳐도 깨지지 않게만, 첫 타격은 그대로 통과
+      comp.threshold.value = -8; comp.knee.value = 6; comp.ratio.value = 3; comp.attack.value = 0.014; comp.release.value = 0.18;
+      master.connect(comp); comp.connect(ctx.destination);
+      const len = Math.floor(sr * 2.6), ir = ctx.createBuffer(2, len, sr);                      // 탁 트인 야외의 잔향 : 뒤로 갈수록 어두워진다
+      for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let s = 0; for (let i = 0; i < len; i++) { const u = i / len; s += (0.5 - 0.44 * u) * ((Math.random() * 2 - 1) - s); d[i] = s * Math.pow(1 - u, 2.4) * (i < sr * 0.012 ? i / (sr * 0.012) : 1); } }
+      const cv = ctx.createConvolver(); cv.buffer = ir; wet = ctx.createGain(); wet.gain.value = 0.5; wet.connect(cv); cv.connect(master);
+      noise = ctx.createBuffer(1, sr * 2, sr); const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+      for (let i = 0; i < 5; i++) booms.push(mkBoom()); for (let i = 0; i < 3; i++) thumps.push(mkThump());
+      crk.push(mkCrackle(2.0, 60), mkCrackle(2.0, 60), mkCrackle(3.0, 66)); clk = mkCrackle(0.07, 1);
+      return true;
+    }
+    function bus(pan, send) {
+      const g = ctx.createGain(); let outN = g;
+      if (ctx.createStereoPanner) { outN = ctx.createStereoPanner(); outN.pan.value = clamp(pan, -1, 1); g.connect(outN); }
+      outN.connect(master);
+      if (send) { const s = ctx.createGain(); s.gain.value = send; outN.connect(s); s.connect(wet); }
+      return g;
+    }
+    function play(buf, t, rate, vol, lpHz, pan, send) {
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = bus(pan, send); s.buffer = buf; s.playbackRate.value = rate; f.type = 'lowpass'; f.frequency.value = lpHz; f.Q.value = 0.5;
+      g.gain.value = vol; s.connect(f); f.connect(g); s.start(t);
+    }
+    function nz(t, dur) { const s = ctx.createBufferSource(); s.buffer = noise; s.loop = true; s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05); return s; }
+    function env(node, t, peak, atk, dec) { const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + atk); g.gain.exponentialRampToValueAtTime(0.0001, t + atk + dec); node.connect(g); return g; }
+    function filt(type, f, q) { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q) b.Q.value = q; return b; }
+    function where(x, y, z) {                                   // 화면 위치 → 좌우, 거리 → 소리 지연과 먹먹함
+      _pv.set(x, y, z); const dist = _pv.distanceTo(camera.position); _pv.project(camera);
+      return { pan: clamp(_pv.x * 0.8, -1, 1), delay: Math.min(0.55, dist / 700), near: clamp(260 / dist, 0.45, 1.25) };
+    }
+    function crackle(t, dur, n, pan, vol) {                      // 구워 둔 파형 하나만 튼다 (예전처럼 소리마다 노드를 수백 개 만들면 오디오가 밀려 끊긴다)
+      const src = ctx.createBufferSource(), g = bus(pan, 0.35);
+      if (n <= 1) { src.buffer = clk; g.gain.value = vol * 2.2; src.playbackRate.value = 0.8 + Math.random() * 0.5; src.connect(g); src.start(t); return; }
+      src.buffer = crk[Math.floor(Math.random() * 2)]; src.playbackRate.value = 0.9 + Math.random() * 0.2; g.gain.value = vol * 2.2 * Math.min(1.2, n / 50);
+      src.connect(g); src.start(t, Math.random() * 0.1, dur);
+    }
+    function crackleBed(t, dur, pan, vol) {                        // 분수·폭포처럼 길게 이어지는 타닥임
+      const src = ctx.createBufferSource(), g = bus(pan, 0.3); src.buffer = crk[2]; src.loop = true; src.playbackRate.value = 0.9 + Math.random() * 0.2;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * 2.2, t + 0.5); g.gain.setValueAtTime(vol * 2.2, t + Math.max(0.6, dur - 0.6)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(g); src.start(t, Math.random() * 2); src.stop(t + dur + 0.05);
+    }
+    return {
+      get on() { return on; },
+      set: function (v) { if (v && !init()) return false; on = v; if (ctx && v && ctx.state === 'suspended') ctx.resume(); return true; },
+      volume: function (v) { level = v; if (master) master.gain.setTargetAtTime(v * 1.3, ctx.currentTime, 0.03); },
+      context: function () { if (!init()) return null; if (ctx.state === 'suspended') ctx.resume(); return ctx; },
+      launch: function (x, y, z, S) {
+        if (!on) return;
+        const w = where(x, y, z), t = ctx.currentTime + w.delay * 0.5;
+        play(thumps[Math.floor(Math.random() * thumps.length)], t, 0.88 + Math.random() * 0.3, 0.42 * w.near, 2200, w.pan, 0.25);
+        if (Math.random() < 0.6) {                                                             // 올라가는 "슈우욱" (바람 가르는 소리)
+          const s = nz(t, 1.3), f = filt('bandpass', 500, 1.1); f.frequency.setValueAtTime(450 + Math.random() * 200, t); f.frequency.exponentialRampToValueAtTime(1500 + Math.random() * 500, t + 1.0);
+          s.connect(f); env(f, t + 0.03, 0.05 * w.near, 0.12, 0.95).connect(bus(w.pan, 0.3));
+        }
+      },
+      burst: function (type, S, x, y, z) {
+        if (!on || voices > 12) return;
+        voices++; setTimeout(function () { voices--; }, 700);
+        const w = where(x, y, z), t = ctx.currentTime + w.delay, soft = type === T.WILLOW || type === T.STROBE;
+        const rate = clamp(1.1 - 0.25 * (S - 1), 0.72, 1.25) * (0.93 + Math.random() * 0.14), vol = Math.min(1.35, (0.5 + 0.4 * S) * w.near) * (soft ? 0.6 : 1);
+        const lp = soft ? 2800 : clamp(5200 * w.near * w.near + 1500, 2600, 12000);            // 멀리서 터질수록 고음이 깎여 둔해진다
+        play(booms[Math.floor(Math.random() * booms.length)], t, rate, vol, lp, w.pan, 0.4);
+        if (S > 1.25) play(booms[Math.floor(Math.random() * booms.length)], t + 0.012, rate * 0.55, vol * 0.5, 900, w.pan * 0.5, 0.3);   // 대형 불꽃은 묵직한 한 겹을 더
+        if (type === T.WILLOW || type === T.STROBE || type === T.CHRYS || type === T.PALM) crackle(t + 0.25, 1.8, type === T.CHRYS ? 26 : 60, w.pan, 0.13 * w.near);
+      },
+      tick: function (x, z) { if (!on || Math.random() > 0.35) return; const w = where(x, 60, z); crackle(ctx.currentTime + w.delay, 0.05, 1, w.pan, 0.22 * w.near); },
+      hiss: function (dur, x, z, vol) {
+        if (!on) return;
+        const w = where(x, 6, z), t = ctx.currentTime, s = nz(t, dur), f = filt('bandpass', 4200, 0.5), g = ctx.createGain(), pk = 0.05 * vol * w.near; s.connect(f); f.connect(g);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(pk, t + 0.4); g.gain.setValueAtTime(pk, t + dur - 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        g.connect(bus(w.pan, 0.3)); crackleBed(t + 0.2, dur - 0.4, w.pan, 0.1 * vol * w.near);
+      }
+    };
+  })();
+
+  /* =====================================================================
+   * 6. 쇼 프로그램 : 큐시트
+   * ===================================================================== */
+  const ACTS = [
+    { name: '첫눈', desc: '은백색 분수와 느린 흰 구형', t0: 0, t1: 15 },
+    { name: '마을이 깨어나다', desc: '호숫가와 첨탑이 차례로 응답', t0: 15, t1: 35 },
+    { name: '오로라와의 춤', desc: '초록과 보라만으로 묶은 장면', t0: 35, t1: 55 },
+    { name: '황금 폭포', desc: '다리 폭포와 금빛 버드나무 피날레', t0: 55, t1: 75 }
+  ];
+  const DUR = 75, CUES = [];
+  function cue(t, type, from, to, c, c2, S, dur) { CUES.push({ t: t, type: type, from: from, to: to, c: c, c2: c2, S: S || 1, dur: dur }); }
+  (function () {
+    const P = POINTS, I = P.island, sky = function (x, y, z) { return [x, y, z]; };
+    // 1막 첫눈
+    cue(0.4, T.FOUNTAIN, P.pier, null, PAL.S, null, 0.8, 7); cue(0.8, T.FOUNTAIN, P.west, null, PAL.S, null, 0.8, 6.5); cue(1.2, T.FOUNTAIN, P.east, null, PAL.S, null, 0.8, 6);
+    cue(2.5, T.PEONY, I, sky(0, 78, -8), PAL.W, null, 0.9); cue(5.5, T.PEONY, I, sky(-34, 66, -4), PAL.S, null, 0.8); cue(8.0, T.STROBE, I, sky(22, 86, -10), PAL.W, null, 1);
+    cue(10.5, T.PEONY, I, sky(38, 64, -2), PAL.W, null, 0.8); cue(12.0, T.STROBE, I, sky(-12, 96, -14), PAL.W, null, 1.2); cue(13.2, T.CHRYS, I, sky(4, 70, -4), PAL.S, null, 0.9);
+    // 2막 마을이 깨어나다
+    cue(15.2, T.PEONY, P.west, sky(-58, 62, -6), PAL.R, null, 1); cue(16.0, T.PEONY, P.west, sky(-40, 78, -12), PAL.G, null, 1); cue(16.9, T.CHRYS, P.west, sky(-62, 88, -10), PAL.R, null, 1.1);
+    cue(18.0, T.DOUBLE, P.villageW, sky(-44, 70, -40), PAL.G, PAL.R, 1);
+    cue(19.0, T.FOUNTAIN, P.spire, null, PAL.Y, null, 1, 6); cue(20.0, T.CHRYS, P.spire, sky(0, 98, -60), PAL.Y, null, 1.2);
+    cue(21.2, T.PALM, P.east, sky(54, 70, -8), PAL.B, PAL.W, 1); cue(22.2, T.PALM, P.east, sky(70, 84, -14), PAL.C, PAL.W, 1.1); cue(23.2, T.PEONY, P.east, sky(40, 92, -10), PAL.B, null, 1.1);
+    cue(24.4, T.DOUBLE, P.villageE, sky(42, 72, -40), PAL.B, PAL.Y, 1);
+    cue(25.6, T.CHRYS, P.villageW, sky(-30, 66, -44), PAL.R, null, 1); cue(26.3, T.CHRYS, P.villageE, sky(30, 66, -44), PAL.R, null, 1); cue(27.2, T.CHANGE, I, sky(0, 92, -10), PAL.R, PAL.Y, 1.3);
+    P.shore.forEach(function (s, k) { cue(29 + k * 0.26, T.PEONY, s, sky(s[0] * 0.92, 30 + (k % 3) * 5, s[2] * 0.92), [PAL.R, PAL.G, PAL.Y, PAL.B][k % 4], null, 0.5); });       // 호숫가를 한 바퀴 도는 불꽃
+    cue(33.9, T.CHRYS, I, sky(0, 100, -8), PAL.Y, null, 1.5);
+    // 3막 오로라와의 춤 (초록 · 보라)
+    cue(36.0, T.DOUBLE, I, sky(0, 84, -10), PAL.G, PAL.P, 1.3); cue(38.2, T.RING, P.west, sky(-48, 78, -8), PAL.P, PAL.G, 1.1); cue(39.0, T.RING, P.east, sky(48, 78, -8), PAL.G, PAL.P, 1.1);
+    cue(40.8, T.HEART, I, sky(0, 80, 0), PAL.P, null, 1.2); cue(42.6, T.CHANGE, P.west, sky(-36, 92, -14), PAL.G, PAL.P, 1.2); cue(43.4, T.CHANGE, P.east, sky(36, 92, -14), PAL.P, PAL.G, 1.2);
+    cue(45.0, T.CROSS, I, sky(0, 96, -10), PAL.G, null, 1.2); cue(46.6, T.DOUBLE, P.pier, sky(-26, 70, -30), PAL.P, PAL.G, 1); cue(47.2, T.DOUBLE, P.east, sky(30, 74, -20), PAL.G, PAL.P, 1);
+    cue(48.8, T.RING, I, sky(-22, 100, -12), PAL.G, PAL.P, 1.2); cue(49.3, T.RING, I, sky(22, 100, -12), PAL.P, PAL.G, 1.2); cue(49.8, T.RING, I, sky(0, 70, -4), PAL.C, PAL.P, 1);
+    cue(51.2, T.HEART, P.west, sky(-44, 72, -4), PAL.K, null, 1); cue(51.8, T.HEART, P.east, sky(44, 72, -4), PAL.P, null, 1); cue(53.2, T.CROSS, I, sky(0, 92, -8), PAL.P, null, 1.5);
+    // 4막 황금 폭포
+    cue(55.0, T.FALL, null, null, PAL.Y, null, 1, 15); cue(55.4, T.FOUNTAIN, P.pier, null, PAL.Y, null, 1, 12); cue(55.8, T.FOUNTAIN, P.spire, null, PAL.Y, null, 1, 12);
+    for (let k = 0; k < 13; k++) cue(56.5 + k * 0.85, T.WILLOW, [P.west, I, P.east, I][k % 4], sky([-46, -14, 44, 16][k % 4] + (k % 3 - 1) * 6, 74 + (k % 5) * 6, -10), PAL.Y, null, 1.1 + (k % 3) * 0.12);
+    for (let k = 0; k < 14; k++) cue(66.0 + k * 0.28, [T.PEONY, T.CHRYS, T.PEONY, T.STROBE][k % 4], [P.west, P.east, I, P.pier][k % 4], sky(-60 + (k * 37) % 120, 56 + (k * 23) % 50, -12), k % 2 ? PAL.Y : PAL.W, null, 1.0);
+    cue(70.2, T.WILLOW, P.peak, sky(95, P.peak[1] + 62, -150), PAL.Y, null, 2.4); cue(70.6, T.STROBE, P.peak, sky(95, P.peak[1] + 66, -150), PAL.W, null, 2.0); cue(71.2, T.WILLOW, I, sky(0, 104, -8), PAL.Y, null, 1.9);
+    CUES.sort(function (a, b) { return a.t - b.t; });
+  })();
+  /* =====================================================================
+   * 6-2. 무대 : 한강 야경 · 서울풍  (남쪽 둔치에서 강 건너 도심을 바라보는 구도)
+   * ===================================================================== */
+  const seoulG = new THREE.Group(); seoulG.visible = false; scene.add(seoulG);
+  const labelSprites = [], LBL = { h: 0.0255 };
+  function label(text, x, y, z) {                                   // 화면 크기가 일정한 이름표
+    const c = document.createElement('canvas'), g = c.getContext('2d'), F = 'bold 44px "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif';
+    g.font = F; const w = Math.ceil(g.measureText(text).width) + 48; c.width = w; c.height = 76;
+    const g2 = c.getContext('2d'), r = 22;
+    g2.fillStyle = 'rgba(8,12,26,0.62)'; g2.beginPath(); g2.moveTo(r, 2); g2.arcTo(w - 2, 2, w - 2, 74, r); g2.arcTo(w - 2, 74, 2, 74, r); g2.arcTo(2, 74, 2, 2, r); g2.arcTo(2, 2, w - 2, 2, r); g2.closePath(); g2.fill();
+    g2.strokeStyle = 'rgba(255,255,255,0.28)'; g2.lineWidth = 2; g2.stroke();
+    g2.font = F; g2.fillStyle = '#ffffff'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(text, w / 2, 40);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false }));
+    sp.position.set(x, y, z); sp.userData.asp = w / 76; sp.userData.name = text; sp.renderOrder = 5; G.add(sp); labelSprites.push(sp); return sp;
+  }
+  const SEOUL = (function () {
+    // 좌표 : x는 서(−)→동(+), z는 북(−)→남(+). 강은 z −30~50. 실제 축제 구간(마포대교~한강철교)을 그대로 옮기고 한강대교·노들섬까지 이었다.
+    G = seoulG;
+    const BX = { mapo: -190, wonhyo: 20, rail: 170, hangang: 300 };
+    const M = {
+      ground: std(0x12151c, 1), park: std(0x17301f, 1), lawn: std(0x1f4429, 1), road: std(0x1b1d23, 0.9), path: std(0x3a3f4a, 0.9), conc: std(0x70757f, 0.8), step: std(0x8a8f99, 0.85), hill: std(0x0f2018, 1, { flatShading: true }), far: std(0x0a0e16, 1, { flatShading: true }),
+      bl: [0x1a2030, 0x232a3a, 0x2b2b36, 0x17222c, 0x30323c].map(function (h) { return std(h, 0.7); }), glass: std(0x1d3550, 0.25, { metalness: 0.6, emissive: col(0x06101c) }), glass2: std(0x2a2f3c, 0.3, { metalness: 0.5 }),
+      gold: std(0xc8963c, 0.3, { metalness: 0.55, emissive: col(0x6a4a10) }), leaf: std(0x183424, 1, { flatShading: true }), steel: std(0x5d8a78, 0.6, { emissive: col(0x0c1c16) }), train: std(0xcfd6e0, 0.5), dome: std(0x6f9a8a, 0.6, { emissive: col(0x10201a) }),
+      lineB: new THREE.MeshBasicMaterial({ color: 0x5aa8ff }), lineG: new THREE.MeshBasicMaterial({ color: 0xffc56b }), lineW: new THREE.MeshBasicMaterial({ color: 0xdfe8ff }), lineR: new THREE.MeshBasicMaterial({ color: 0xff3a3a }),
+      tower: new THREE.MeshBasicMaterial({ color: 0x7fe0ff }), pool: new THREE.MeshBasicMaterial({ color: 0x1f6f9a }),
+      sign: [0xff5a5a, 0x5ad0ff, 0xffd24a, 0x7dff9a, 0xff8ad0].map(function (h) { return new THREE.MeshBasicMaterial({ color: h }); }),
+      tent: [0xe8604a, 0x4a90e8, 0xf0c040, 0x5ac878, 0xe8e8f0, 0xb070e0].map(function (h) { return std(h, 0.9, { flatShading: true }); })
+    };
+    const win = [], winC = [], lamps = [], coolL = [];
+    const S = { C: [-10, 2.2, 2], L: [-85, 2.2, 6], R: [66, 2.2, 6], W: [-140, 2.2, 8], E: [106, 2.2, 8] };       // 바지선 : 원효대교 서쪽 3척(63빌딩 앞) + 동쪽 2척(한강철교 쪽)
+    function pts(arr, mat) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(arr), 3)); const p = new THREE.Points(g, mat); p.frustumCulled = false; G.add(p); return p; }
+    const WC = [[1, 0.82, 0.55], [0.95, 0.97, 1], [0.6, 0.8, 1], [1, 0.7, 0.4]];
+    function building(x, z, w, d, h, mat, face, c, p) {
+      put(mat, B(w, h, d), x, 1.2 + h / 2, z);
+      const nw = Math.max(2, Math.floor(w / 1.7)), nf = Math.floor(h / 2.5); c = c || WC[Math.floor(rnd() * 4)]; p = p || 0.2 + rnd() * 0.3;
+      for (let f = 0; f < nf; f++) for (let k = 0; k < nw; k++) if (rnd() < p) { const b = 0.55 + rnd() * 0.45; win.push(x + (k - (nw - 1) / 2) * ((w - 1.4) / (nw - 1)), 2.8 + f * 2.5, z + face * (d / 2 + 0.2)); winC.push(c[0] * b, c[1] * b, c[2] * b); }
+    }
+    // ── 땅 · 강바닥
+    put(M.ground, B(3000, 2, 1200), 0, 0.2, -630); put(M.park, B(3000, 2, 1200), 0, 0.2, 650); put(MAT.dark, B(3000, 1, 82), 0, -1.7, 10);
+    // ── 북쪽 : 강변북로, 이촌 한강공원, 용산·마포 도심
+    put(M.road, B(3000, 0.3, 9), 0, 1.35, -40); put(M.path, B(3000, 0.16, 2.2), 0, 1.3, -33);
+    for (let x = -330; x <= 330; x += 18) { put(MAT.dark, C(0.12, 0.16, 4.6, 6), x, 3.5, -35); lamps.push(x, 5.9, -35); }
+    for (let z = -58; z > -250; z -= rr(15, 20)) for (let x = -340; x < 340;) {
+      const w = rr(8, 15), d = rr(8, 12); x += w / 2;
+      const low = x > 10 && x < 240;                               // 기본 시점(이촌 쪽 상공) 주변은 낮은 아파트 단지
+      let h = low ? rr(7, 12) : rr(9, 26) + (-z - 58) * 0.08; if (!low && rnd() < 0.1) h += rr(25, 55);
+      building(x, z, w, d, h, M.bl[Math.floor(rnd() * 5)], 1);
+      x += w / 2 + rr(2, 7);
+    }
+    // 남산과 N서울타워 (북동쪽 멀리)
+    const hg = new THREE.SphereGeometry(1, 14, 8, 0, 6.2832, 0, Math.PI / 2); hg.scale(70, 62, 56); put(M.hill, hg, 230, 1.2, -335);
+    put(M.conc, C(1.4, 2.2, 30, 10), 230, 78, -335); put(M.tower, C(4.2, 3, 4.5, 14), 230, 94, -335); put(M.tower, C(0.7, 1.1, 20, 8), 230, 106, -335); put(MAT.red, C(0.25, 0.25, 9, 6), 230, 120, -335);
+    coolL.push(230, 94, -335, 230, 108, -335);
+    for (let k = 0; k < 9; k++) { const h = rr(50, 105); put(M.far, new THREE.ConeGeometry(rr(110, 170), h, 7), -480 + k * 120 + rr(-30, 30), 1.2 + h / 2, rr(-520, -440), rnd() * 6); }
+    // ── 다리 네 개
+    function abut(x, w) { [-48, 68].forEach(function (z) { put(M.conc, B(w, 8.6, 16), x, 4.7, z); }); }
+    function deckLamps(x, o, step) { for (let z = -38; z <= 58; z += step) { put(MAT.dark, C(0.1, 0.1, 3, 5), x + o, 11, z); lamps.push(x + o, 12.6, z); } }
+    (function mapo() {                                             // 마포대교 : 얇은 상판과 촘촘한 교각, 난간을 따라 흰 조명 띠
+      const x = BX.mapo; put(M.conc, B(9, 0.8, 100), x, 9, 10); abut(x, 9);
+      [-4.6, 4.6].forEach(function (o) { put(M.lineW, B(0.2, 0.22, 100), x + o, 9.9, 10); put(M.conc, B(0.3, 1.0, 100), x + o, 9.6, 10); });
+      for (let z = -32; z <= 52; z += 12) { put(M.conc, B(7, 8.6, 1.6), x, 4.3, z); put(M.conc, B(9, 0.8, 2.6), x, 8.3, z); }
+      deckLamps(x, -4, 10); deckLamps(x, 4, 10);
+    })();
+    (function wonhyo() {                                           // 원효대교 : V자 교각이 상판을 받치는 콘크리트 다리 (나이아가라 폭포가 걸리는 곳)
+      const x = BX.wonhyo; put(M.conc, B(8, 1, 100), x, 9, 10); abut(x, 8);
+      [-4.1, 4.1].forEach(function (o) { put(M.lineG, B(0.25, 0.3, 100), x + o, 9.25, 10); });
+      [-28, -9, 10, 29, 48].forEach(function (z) {
+        [0.62, -0.62].forEach(function (a) { const g = B(5.4, 12.4, 1.5); g.rotateX(a); put(M.conc, g, x, 3.9, z); });
+        put(M.conc, B(6.4, 1.6, 4), x, 0.4, z); put(M.conc, B(8, 1.4, 9), x, 8.1, z);                                   // 교각 받침, 상판 아래 두꺼워지는 부분
+        coolL.push(x, 2.2, z);
+      });
+      deckLamps(x, -3.6, 8);
+    })();
+    (function rail() {                                             // 한강철교 : 나란한 두 줄의 녹색 트러스, 돌 교각
+      [BX.rail - 4, BX.rail + 4].forEach(function (x) {
+        put(M.conc, B(5, 0.6, 100), x, 8.6, 10);
+        [-2.4, 2.4].forEach(function (o) {
+          put(M.steel, B(0.34, 0.34, 100), x + o, 9, 10); put(M.steel, B(0.34, 0.34, 100), x + o, 14.9, 10);
+          for (let k = 0; k <= 16; k++) put(M.steel, B(0.22, 5.9, 0.22), x + o, 11.95, -40 + k * 6.25);
+          for (let k = 0; k < 16; k++) { const g = B(0.22, 0.22, 8.6); g.rotateX((k % 2 ? 1 : -1) * 0.7566); put(M.steel, g, x + o, 11.95, -36.875 + k * 6.25); }
+        });
+        for (let k = 0; k <= 16; k += 2) put(M.steel, B(4.8, 0.22, 0.22), x, 14.9, -40 + k * 6.25);
+      });
+      [-27.5, -2.5, 22.5, 47.5].forEach(function (z) { put(MAT.stone, B(15, 8, 3.2), BX.rail, 4.2, z); put(MAT.stone, C(1.6, 1.6, 8, 8), BX.rail - 7.5, 4.2, z); put(MAT.stone, C(1.6, 1.6, 8, 8), BX.rail + 7.5, 4.2, z); });
+      [-70, 90].forEach(function (z) { put(M.conc, B(15, 8.4, 60), BX.rail, 4.4, z); });                                // 양쪽 둑길
+      for (let z = -36; z <= 56; z += 12.5) coolL.push(BX.rail - 4, 15.3, z, BX.rail + 4, 15.3, z);
+    })();
+    (function hangang() {                                          // 한강대교 : 이어지는 아치, 가운데 노들섬
+      const x = BX.hangang; put(M.conc, B(9, 0.9, 100), x, 9, 10); abut(x, 9);
+      for (let k = 0; k < 6; k++) { if (k === 2 || k === 3) continue;                                                    // 노들섬 위 구간은 아치 없이 지난다
+        const z0 = -38 + k * 16;
+        [-4.4, 4.4].forEach(function (o) {
+          for (let j = 0; j < 8; j++) {
+            const u0 = j / 8, u1 = (j + 1) / 8, za = z0 + 16 * u0, zb = z0 + 16 * u1, ya = 9.5 + 26 * u0 * (1 - u0), yb = 9.5 + 26 * u1 * (1 - u1), g = B(0.4, 0.4, Math.hypot(zb - za, yb - ya) + 0.05);
+            g.rotateX(-Math.atan2(yb - ya, zb - za)); put(M.lineB, g, x + o, (ya + yb) / 2, (za + zb) / 2);
+            if (j) put(M.lineW, B(0.1, ya - 9.4, 0.1), x + o, (ya + 9.4) / 2, za);
+          }
+        });
+        put(M.conc, B(8, 8.6, 2), x, 4.3, z0);
+      }
+      const isl = C(1, 1, 2.2, 20); isl.scale(34, 1, 15); put(M.park, isl, x, 0.9, 10);                                  // 노들섬
+      put(M.glass2, B(22, 4, 9), x - 12, 4, 10); for (let k = 0; k < 8; k++) coolL.push(x - 21 + k * 2.6, 4.5, 5.3);
+      for (let i = 0; i < 14; i++) { const a = rnd() * 6.283, tx = x + Math.cos(a) * 26, tz = 10 + Math.sin(a) * 10; put(MAT.trunk, C(0.3, 0.4, 3, 5), tx, 3, tz); put(M.leaf, new THREE.SphereGeometry(2.4, 6, 5), tx, 6, tz); }
+      deckLamps(x, -4, 10);
+    })();
+    // ── 발사 바지선 다섯 척
+    [S.C, S.L, S.R, S.W, S.E].forEach(function (s) { put(MAT.dark, B(18, 1.4, 7), s[0], 0.5, s[2]); put(MAT.red, B(18.2, 0.25, 7.2), s[0], 0.9, s[2]); for (let k = 0; k < 8; k++) put(MAT.stone, C(0.22, 0.22, 1.5, 8), s[0] - 3.5 + k, 1.9, s[2]); });
+    // ── 남쪽 : 여의도 한강공원 (마포대교~원효대교 사이 둔치)
+    const PX0 = -330, PX1 = 58;                                    // 공원 동쪽 끝은 샛강 하구
+    [0, 1, 2].forEach(function (k) { put(M.step, B(PX1 - PX0, 0.5, 1.5), (PX0 + PX1) / 2, 0.45 + k * 0.4, 50.7 + k * 1.5); });           // 물가 계단
+    put(M.path, B(PX1 - PX0, 0.2, 4), (PX0 + PX1) / 2, 1.32, 57.5); put(M.lineW, B(PX1 - PX0, 0.05, 0.12), (PX0 + PX1) / 2, 1.44, 57.5);      // 자전거길과 산책로
+    put(M.lawn, B(PX1 - PX0, 0.3, 40), (PX0 + PX1) / 2, 1.25, 80);                                                           // 잔디밭
+    put(M.path, B(PX1 - PX0, 0.2, 3), (PX0 + PX1) / 2, 1.32, 102);
+    put(M.road, B(3000, 0.3, 9), 0, 1.35, 114);                                                                               // 여의동로
+    for (let x = PX0; x <= PX1; x += 15) { put(MAT.dark, C(0.12, 0.16, 4.6, 6), x, 3.5, 55); put(MAT.gold, new THREE.SphereGeometry(0.34, 8, 6), x, 5.9, 55); lamps.push(x, 5.9, 55); put(MAT.dark, C(0.12, 0.16, 4.6, 6), x + 7, 3.5, 108); lamps.push(x + 7, 5.9, 108); }
+    const crowd = [], crowdC = [];
+    const person = function (x, z) { const b = 0.35 + rnd() * 0.5; crowd.push(x, 2.0, z); crowdC.push(b, b * (0.85 + rnd() * 0.2), b * (0.8 + rnd() * 0.5)); };
+    for (let i = 0; i < 130; i++) {                                // 돗자리와 텐트, 그 주변 사람들
+      const x = rr(PX0 + 8, PX1 - 6), z = rr(62, 98), m = M.tent[Math.floor(rnd() * 6)];
+      if (Math.abs(x + 150) < 14 && Math.abs(z - 80) < 10) continue;
+      if (rnd() < 0.42) { const t = new THREE.ConeGeometry(1.5, 1.7, 4); put(m, t, x, 2.25, z, rnd() * 1.5); } else put(m, B(1.9, 0.06, 1.4), x, 1.44, z, rnd() * 3);
+      for (let k = 0; k < 4; k++) person(x + rr(-1.6, 1.6), z + rr(-1.6, 1.6));
+    }
+    for (let i = 0; i < 900; i++) person(rr(PX0, PX1), rnd() < 0.45 ? rr(50.2, 54.4) : rr(58.8, 70));                      // 계단과 물가 잔디에 몰린 관람객
+    (function plaza() {                                            // 물빛광장 : 얕은 물과 분수
+      const g = C(1, 1, 0.16, 24); g.scale(13, 1, 8); put(M.pool, g, -150, 1.45, 80); const r = C(1, 1, 0.3, 24); r.scale(14.2, 1, 9.2); put(M.step, r, -150, 1.3, 80);
+      for (let k = 0; k < 7; k++) coolL.push(-159 + k * 3, 2.2, 80);
+    })();
+    (function stage() {                                            // 63빌딩 앞 주 무대와 조명탑
+      const x = -52, z = 92; put(MAT.dark, B(18, 1.2, 8), x, 2.0, z); put(MAT.dark, B(18, 7, 0.5), x, 6, z + 4);
+      [-9, 9].forEach(function (o) { put(MAT.stone, B(0.5, 8, 0.5), x + o, 5.4, z - 3.6); }); put(MAT.stone, B(18.5, 0.5, 0.5), x, 9.4, z - 3.6);
+      M.sign.forEach(function (m, k) { put(m, B(2.4, 0.3, 0.3), x - 7 + k * 3.5, 9, z - 3.6); coolL.push(x - 7 + k * 3.5, 8.8, z - 3.8); });
+      [-120, 10].forEach(function (tx) { put(MAT.dark, C(0.25, 0.35, 16, 6), tx, 9.2, 100); put(M.lineW, B(2.6, 1.2, 0.4), tx, 17.4, 100); coolL.push(tx, 17.4, 99.6); });
+    })();
+    for (let x = PX0 + 10; x < PX1 - 4; x += rr(9, 15)) {            // 매점과 푸드트럭 줄
+      const w = rr(4, 6.5); put(M.bl[4], B(w, 2.6, 3), x, 2.6, 105); put(M.sign[Math.floor(rnd() * 5)], B(w, 0.5, 0.2), x, 4.1, 103.5); lamps.push(x, 3, 103.2);
+    }
+    (function pier() {                                             // 유람선 선착장
+      put(M.conc, B(26, 0.8, 5), -70, 0.5, 46.5); put(MAT.white, B(16, 3.2, 3.6), -70, 2.5, 46.8); put(M.lineB, B(16.2, 0.3, 0.2), -70, 4.2, 44.9); put(M.path, B(2, 0.3, 4), -60, 1.0, 49.5);
+      for (let k = 0; k < 6; k++) lamps.push(-77 + k * 2.8, 2.6, 44.8);
+    })();
+    for (let i = 0; i < 210; i++) {                                // 나무 : 산책로 가로수와 공원 뒤편 숲
+      const row = i < 60, x = row ? PX0 + 6 + i * 6.3 : rr(-340, 340), z = row ? 60.5 : (x > PX1 ? rr(56, 108) : rr(97, 110)), s = rr(1.5, 2.6);
+      put(MAT.trunk, C(0.18 * s, 0.24 * s, 1.6 * s, 5), x, 1.2 + 0.8 * s, z); put(M.leaf, new THREE.SphereGeometry(1.2 * s, 6, 5), x, 1.2 + 2.3 * s, z, rnd() * 6);
+    }
+    // ── 여의도 스카이라인
+    (function b63() {                                              // 63빌딩 : 원효대교 남단 바로 서쪽, 아래로 갈수록 넓어지는 금빛 유리탑
+      const x = -14, z = 140, n = 12, hs = 7.2;
+      for (let i = 0; i < n; i++) {
+        const d = 9 + 13 * Math.pow(1 - i / (n - 1), 2.2); put(M.gold, B(22, hs, d), x, 1.2 + hs * (i + 0.5), z);
+        for (let f = 0; f < 3; f++) for (let k = 0; k < 13; k++) if (rnd() < 0.55) { const b = 0.6 + rnd() * 0.4; win.push(x - 10 + k * 1.67, 2.6 + i * hs + f * 2.4, z - d / 2 - 0.2); winC.push(b, b * 0.76, b * 0.36); }
+      }
+      put(M.gold, B(8, 3, 6), x, 1.2 + hs * n + 1.5, z); put(MAT.red, C(0.2, 0.2, 5, 6), x, 1.2 + hs * n + 5.5, z); lamps.push(x, 1.2 + hs * n + 3.2, z - 3.2);
+    })();
+    (function parc1() {                                            // 파크원 : 모서리의 붉은 기둥선이 특징인 두 동
+      [[-118, 172, 112, 15], [-98, 190, 84, 13]].forEach(function (t) {
+        building(t[0], t[1], t[3], t[3], t[2], M.glass2, -1, [0.95, 0.97, 1], 0.42);
+        [-1, 1].forEach(function (a) { [-1, 1].forEach(function (b) { put(M.lineR, B(0.7, t[2], 0.7), t[0] + a * t[3] / 2, 1.2 + t[2] / 2, t[1] + b * t[3] / 2); }); });
+        put(M.lineR, B(t[3] + 0.7, 0.7, t[3] + 0.7), t[0], 1.2 + t[2], t[1]);
+      });
+    })();
+    [[-158, 160, 96], [-174, 172, 74], [-146, 180, 66]].forEach(function (t) { building(t[0], t[1], 12, 12, t[2], M.glass, -1, [0.6, 0.82, 1], 0.45); });       // IFC : 푸른 유리탑 세 동
+    [[-214, 150], [-229, 150]].forEach(function (t) { building(t[0], t[1], 10, 12, 50, M.bl[4], -1, [1, 0.9, 0.7], 0.5); }); put(M.bl[4], B(9, 6, 8), -221.5, 14, 150);  // 트윈타워
+    (function assembly() {                                         // 국회의사당 : 돌기둥 건물 위 푸른 돔
+      const x = -296, z = 152; put(MAT.stone, B(34, 9, 20), x, 5.7, z); put(MAT.white, B(36, 1, 22), x, 10.6, z);
+      for (let k = 0; k < 9; k++) put(MAT.white, C(0.5, 0.5, 9, 6), x - 16 + k * 4, 5.7, z - 10.6);
+      const dg = new THREE.SphereGeometry(8, 14, 7, 0, 6.2832, 0, Math.PI / 2); put(M.dome, dg, x, 11, z); for (let k = 0; k < 9; k++) lamps.push(x - 16 + k * 4, 3, z - 11.6);
+    })();
+    for (let z = 128; z < 250; z += rr(15, 20)) for (let x = -340; x < 340;) {       // 나머지 여의도·노량진 건물
+      const w = rr(8, 15), d = rr(8, 12); x += w / 2;
+      const skip = (Math.abs(x + 14) < 20 && z < 158) || (x > -190 && x < -84 && z > 150 && z < 205) || (x > -240 && x < -200 && z < 165) || (x < -270 && z < 172) || (Math.abs(x - BX.rail) < 14);
+      if (!skip) { const yeo = x < PX1; building(x, z, w, d, yeo ? rr(14, 40) + (rnd() < 0.12 ? rr(15, 35) : 0) : rr(7, 16), M.bl[Math.floor(rnd() * 5)], -1); }
+      x += w / 2 + rr(2, 7);
+    }
+    flush();
+    // ── 창문 불빛과, 강물에 비친 도시
+    const wg = new THREE.BufferGeometry(), wc = new THREE.BufferAttribute(new Float32Array(winC), 3);
+    wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(win), 3)); wg.setAttribute('color', wc); wg.setAttribute('aColor', wc); wg.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(win.length / 3).fill(2.0), 1));
+    const wpts = new THREE.Points(wg, new THREE.PointsMaterial({ size: 1.25, vertexColors: true, sizeAttenuation: true })); wpts.frustumCulled = false; G.add(wpts);
+    const wMir = sparkMat(0.35, true); wMir.uniforms.reg.value.set(10, 40, 0, 1); extraMats.push(wMir);
+    const wr = new THREE.Points(wg, wMir); wr.scale.y = -1; wr.frustumCulled = false; wr.renderOrder = 2; G.add(wr);
+    pts(lamps, new THREE.PointsMaterial({ map: GLOW, color: 0xffc27a, size: 14, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
+    pts(coolL, new THREE.PointsMaterial({ map: GLOW, color: 0x9fd8ff, size: 15, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const farL = [];
+    for (let i = 0; i < 1700; i++) { const x = rr(-1000, 1000), z = rnd() < 0.6 ? rr(-760, -60) : rr(130, 700); if (Math.abs(x) < 345 && z > -258 && z < 255) continue; farL.push(x, 1.5 + rnd() * rnd() * 26, z); }
+    pts(farL, new THREE.PointsMaterial({ color: 0xffd9a0, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0.55, depthWrite: false }));
+    for (let i = 0; i < 260; i++) person(rr(-330, 330), rr(-34.5, -31.2));                                                 // 강 건너 이촌 쪽 관람객
+    const cgm = new THREE.BufferGeometry(); cgm.setAttribute('position', new THREE.BufferAttribute(new Float32Array(crowd), 3)); cgm.setAttribute('color', new THREE.BufferAttribute(new Float32Array(crowdC), 3));
+    const cpts = new THREE.Points(cgm, new THREE.PointsMaterial({ size: 0.8, vertexColors: true, sizeAttenuation: true })); cpts.frustumCulled = false; G.add(cpts);
+    // ── 강물
+    const waterMat = new THREE.MeshStandardMaterial({ color: col(0x0b1830), roughness: 0.2, metalness: 0.3, transparent: true, opacity: 0.9, depthWrite: false });
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(3000, 80), waterMat); water.rotation.x = -Math.PI / 2; water.position.set(0, 0, 10); water.renderOrder = 1; G.add(water);
+    // ── 차량 불빛 : 강변북로, 여의동로, 세 다리
+    const NC = 170, cp = new Float32Array(NC * 3), cc = new Float32Array(NC * 3), cars = [], cg = new THREE.BufferGeometry(), cpa = new THREE.BufferAttribute(cp, 3), CB = [BX.mapo, BX.wonhyo, BX.hangang];
+    for (let i = 0; i < NC; i++) {
+      const kind = i < 70 ? 0 : i < 110 ? 1 : 2, dir = i % 2 ? 1 : -1, c = dir > 0 ? [1, 0.95, 0.8] : [1, 0.18, 0.12];
+      cars.push({ k: kind, b: kind === 2 ? CB[i % 3] : 0, dir: dir, v: rr(14, 24), u: kind === 2 ? rr(-40, 60) : rr(-420, 420) }); cc.set(c, i * 3);
+    }
+    cg.setAttribute('position', cpa); cg.setAttribute('color', new THREE.BufferAttribute(cc, 3));
+    const cpt = new THREE.Points(cg, new THREE.PointsMaterial({ size: 1.1, vertexColors: true, sizeAttenuation: true })); cpt.frustumCulled = false; G.add(cpt);
+    // ── 유람선
+    const boat = new THREE.Group(); G.add(boat);
+    const hull = new THREE.Mesh(B(18, 1.6, 4.6), MAT.white), cabin = new THREE.Mesh(B(11, 1.5, 3.4), MAT.white); hull.position.y = 0.8; cabin.position.y = 2.3; boat.add(hull); boat.add(cabin);
+    const bl = []; for (let k = 0; k < 9; k++) bl.push(-4.8 + k * 1.2, 2.4, 1.75, -4.8 + k * 1.2, 2.4, -1.75);
+    const blg = new THREE.BufferGeometry(); blg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bl), 3));
+    boat.add(new THREE.Points(blg, new THREE.PointsMaterial({ map: GLOW, color: 0xffd08a, size: 5, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })));
+    boat.position.set(-260, 0, 36);
+    // ── 한강철교를 건너는 전철
+    const train = new THREE.Group(); G.add(train); const tl = [];
+    for (let k = 0; k < 6; k++) { const car = new THREE.Mesh(B(2.3, 2.5, 9.4), M.train); car.position.set(0, 0, k * 10); train.add(car); for (let j = 0; j < 5; j++) tl.push(-1.2, 0.4, k * 10 - 3.6 + j * 1.8, 1.2, 0.4, k * 10 - 3.6 + j * 1.8); }
+    const tlg = new THREE.BufferGeometry(); tlg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(tl), 3));
+    train.add(new THREE.Points(tlg, new THREE.PointsMaterial({ color: 0xfff0c0, size: 0.9, sizeAttenuation: true })));
+    train.position.set(BX.rail - 4, 10.2, -400);
+    // ── 이름표
+    const labels = [
+      label('마포대교', BX.mapo, 17, 10), label('원효대교', BX.wonhyo, 17, -18), label('한강철교', BX.rail, 21, 10), label('한강대교', BX.hangang, 23, -24), label('노들섬', BX.hangang - 14, 9, 14),
+      label('63빌딩', -14, 99, 140), label('여의도 한강공원', -105, 7, 82), label('물빛광장', -150, 6, 80), label('파크원', -118, 120, 172), label('IFC', -158, 104, 160), label('국회의사당', -296, 25, 152),
+      label('N서울타워', 230, 130, -335), label('이촌 한강공원', 110, 6, -33)
+    ];
+    // 이름표를 누르면 그 자리에서 불꽃을 바라보는 시점으로 이동 : [카메라 위치, 바라보는 곳]
+    const VIEW = {
+      '마포대교': [[-188, 13.5, 6], [-10, 56, 2]], '원효대교': [[23, 13.5, -34], [-46, 58, 14]], '한강철교': [[166, 18, 8], [-10, 54, 2]], '한강대교': [[296, 20, -6], [-10, 54, 2]], '노들섬': [[284, 6.5, 12], [-10, 54, 2]],
+      '63빌딩': [[-14, 96, 133], [-10, 50, -6]], '여의도 한강공원': [[-105, 4.6, 84], [-10, 56, -6]], '물빛광장': [[-150, 4.6, 86], [-10, 56, -6]], '파크원': [[-118, 119, 163], [-10, 50, -6]], 'IFC': [[-158, 102, 153], [-10, 50, -6]],
+      '국회의사당': [[-296, 24, 140], [-10, 54, 0]], 'N서울타워': [[229, 97, -329], [-10, 44, 4]], '이촌 한강공원': [[110, 4.6, -32.5], [-10, 56, 6]]
+    };
+    labels.forEach(function (sp) { sp.userData.view = VIEW[sp.userData.name]; });
+    // ── 큐시트 : 한강의 밤  (기존 좌표를 바지선 배치에 맞게 넓힌다)
+    const cues = [], mx = function (x) { return x * 1.25 - 10; };
+    const q = function (t, type, from, to, c, c2, Sz, dur) { cues.push({ t: t, type: type, from: from, to: to ? [mx(to[0]), to[1], to[2]] : to, c: c, c2: c2, S: Sz || 1, dur: dur }); }, L = S.L, Cn = S.C, Rt = S.R, BT = 0.625;
+    [S.W, L, Cn, Rt, S.E].forEach(function (s, i) { q(0.4 + i * 0.25, T.FOUNTAIN, s, null, PAL.S, null, 0.8, 8); });
+    q(2.5, T.PEONY, Cn, [0, 80, -5], PAL.Y, null, 0.9); q(5.0, T.PEONY, L, [-55, 68, 0], PAL.W, null, 0.85); q(7.5, T.PEONY, Rt, [55, 68, 0], PAL.W, null, 0.85);
+    q(10, T.CHRYS, Cn, [0, 95, -8], PAL.Y, null, 1.2); q(11.9, T.STROBE, L, [-40, 84, -4], PAL.W, null, 1); q(12.5, T.STROBE, Rt, [40, 84, -4], PAL.W, null, 1); q(13.75, T.DOUBLE, Cn, [0, 74, 0], PAL.Y, PAL.W, 1.1);
+    for (let k = 0; k < 24; k++) q(15 + k * BT, [T.PEONY, T.PEONY, T.RING, T.PALM, T.PEONY, T.CHRYS][k % 6], [L, Cn, Rt, Cn][k % 4], [[-60, 0, 60, 0][k % 4] + ((k * 7) % 5 - 2) * 6, 58 + (k * 13) % 34, -4], k % 2 ? PAL.B : PAL.R, PAL.W, 0.9);    // 박자마다 한 발
+    [30, 31.25, 32.5, 33.75].forEach(function (t, i) {
+      const a = i % 2 ? PAL.B : PAL.R, b = i % 2 ? PAL.R : PAL.B;
+      q(t, T.DOUBLE, S.W, [-102, 62, 4], b, a, 1); q(t, T.DOUBLE, L, [-58, 72, 0], a, b, 1.1); q(t, T.DOUBLE, Cn, [0, 92, -6], b, PAL.W, 1.1); q(t, T.DOUBLE, Rt, [58, 72, 0], a, b, 1.1); q(t, T.DOUBLE, S.E, [96, 62, 4], b, a, 1);
+    });
+    q(34.2, T.CHANGE, Cn, [0, 102, -6], PAL.R, PAL.B, 1.5);
+    q(35.6, T.DOUBLE, Cn, [0, 86, -6], PAL.K, PAL.C, 1.3); q(37.5, T.HEART, L, [-50, 76, 0], PAL.K, null, 1); q(38.1, T.HEART, Rt, [50, 76, 0], PAL.K, null, 1);
+    q(40, T.CHANGE, L, [-36, 92, -8], PAL.C, PAL.K, 1.2); q(40.6, T.CHANGE, Rt, [36, 92, -8], PAL.P, PAL.C, 1.2); q(42.5, T.CROSS, Cn, [0, 98, -8], PAL.C, null, 1.3);
+    q(44.4, T.RING, L, [-56, 72, 0], PAL.P, PAL.C, 1.1); q(45, T.RING, Cn, [0, 84, -4], PAL.K, PAL.P, 1.1); q(45.6, T.RING, Rt, [56, 72, 0], PAL.C, PAL.K, 1.1);
+    q(47.5, T.DOUBLE, S.W, [-96, 80, -4], PAL.G, PAL.K, 1.2); q(48.1, T.DOUBLE, S.E, [92, 80, -4], PAL.O, PAL.C, 1.2); q(50, T.HEART, Cn, [0, 82, 0], PAL.R, null, 1.4);
+    q(51.25, T.PALM, L, [-60, 80, -4], PAL.C, PAL.W, 1.1); q(51.9, T.PALM, Rt, [60, 80, -4], PAL.K, PAL.W, 1.1); q(53.1, T.CROSS, Cn, [0, 96, -6], PAL.K, null, 1.5); q(54.2, T.STROBE, Cn, [0, 70, 0], PAL.W, null, 1.2);
+    q(55.0, T.FALL, null, null, PAL.Y, null, 1, 15); [S.W, L, Cn, Rt, S.E].forEach(function (s, i) { q(55.4 + i * 0.25, T.FOUNTAIN, s, null, PAL.Y, null, 1, 12); });
+    for (let k = 0; k < 13; k++) q(56.5 + k * 0.85, T.WILLOW, [L, Cn, Rt, Cn][k % 4], [[-56, -14, 56, 14][k % 4] + (k % 3 - 1) * 6, 74 + (k % 5) * 7, -6], PAL.Y, null, 1.1 + (k % 3) * 0.12);
+    for (let k = 0; k < 16; k++) q(66.0 + k * 0.25, [T.PEONY, T.CHRYS, T.PEONY, T.STROBE][k % 4], [S.W, L, Cn, Rt, S.E][k % 5], [-96 + (k * 37) % 192, 56 + (k * 23) % 52, -6], k % 2 ? PAL.Y : PAL.W, null, 1.0);
+    q(70.2, T.WILLOW, Cn, [0, 112, -10], PAL.Y, null, 2.4); q(70.6, T.STROBE, Cn, [0, 116, -10], PAL.W, null, 2.0); q(71.2, T.WILLOW, L, [-60, 96, -6], PAL.Y, null, 1.8); q(71.2, T.WILLOW, Rt, [60, 96, -6], PAL.Y, null, 1.8);
+    q(71.6, T.WILLOW, S.W, [-100, 80, -2], PAL.Y, null, 1.5); q(71.6, T.WILLOW, S.E, [96, 80, -2], PAL.Y, null, 1.5);
+    cues.sort(function (a, b) { return a.t - b.t; });
+    return {
+      group: seoulG, show: '한강의 밤', song: 'seoul', cues: cues, sites: [Cn, L, Rt, S.W, S.E], waterMat: waterMat, waterK: 0.55, star: 0.35, aur: 0, haze: col(0x4a3348), hazeK: 0.55, reg: [10, 40, 0, 1], labels: labels,
+      acts: [
+        { name: '강 건너의 불빛', desc: '다섯 바지선의 은빛 분수와 느린 금빛 구형', t0: 0, t1: 15 }, { name: '도시의 리듬', desc: '박자에 맞춘 빨강과 파랑의 연타', t0: 15, t1: 35 },
+        { name: '서울의 색', desc: '분홍·청록·보라 네온과 하트', t0: 35, t1: 55 }, { name: '원효대교 나이아가라', desc: '다리에서 쏟아지는 금빛 폭포와 피날레', t0: 55, t1: 75 }
+      ],
+      home: { pos: new THREE.Vector3(95, 46, -212), tgt: new THREE.Vector3(0, 48, 15) },                                 // 이촌 쪽 상공에서 여의도와 63빌딩을 바라본다
+      cams: [[[74, 8, -33], [-16, 42, 30]], [[-84, 7, 90], [-10, 52, -12]], [[120, 74, -215], [0, 50, 22]], [[-112, 14, -18], [20, 28, 16]]], fin: [[105, 64, -262], [0, 62, 20]],
+      fall: function (s) { return [BX.wonhyo + (R() - 0.5) * 7, 8.4, 10 + s * 44]; }, fallSfx: [BX.wonhyo, 10],
+      update: function (dt, time) {
+        for (let i = 0; i < NC; i++) {
+          const c = cars[i], o = i * 3; c.u += c.v * c.dir * dt;
+          if (c.k === 2) { if (c.u > 60) c.u = -40; else if (c.u < -40) c.u = 60; cp[o] = c.b + c.dir * 1.8; cp[o + 1] = 10; cp[o + 2] = c.u; }
+          else { if (c.u > 420) c.u = -420; else if (c.u < -420) c.u = 420; cp[o] = c.u; cp[o + 1] = 2; cp[o + 2] = (c.k ? 114 : -40) + c.dir * 2.2; }
+        }
+        cpa.needsUpdate = true;
+        boat.position.x += 5 * dt; if (boat.position.x > 280) boat.position.x = -280; boat.position.y = Math.sin(time * 1.3) * 0.08;
+        train.position.z += 26 * dt; if (train.position.z > 150) { train.position.z = -420; train.position.x = BX.rail + (train.position.x < BX.rail ? 4 : -4); }
+        train.visible = train.position.z > -155 && train.position.z < 118;
+      }
+    };
+  })();
+  const STAGES = {
+    winter: { group: winterG, show: '겨울밤의 약속', song: 'winter', cues: CUES, acts: ACTS, sites: [POINTS.island, POINTS.west, POINTS.east, POINTS.pier, POINTS.villageW, POINTS.villageE], waterMat: iceMat, waterK: 1, star: 1, aur: 1,
+      haze: col(0x000000), hazeK: 0, reg: [74, 47.5, 0, 0], home: HOME, cams: [[[0, 16, 150], [0, 40, -14]], [[-130, 46, 150], [0, 44, -20]], [[0, 26, 190], [0, 66, -16]], [[118, 26, 150], [24, 42, -8]]], fin: [[0, 70, 250], [20, 60, -50]],
+      fall: function (s) { const br = POINTS.bridge; return [80 + s * 15.5, br.y(s) - 0.4, br.z + (R() - 0.5) * 3.4]; }, fallSfx: [80, 62] },
+    seoul: SEOUL
+  };
+  let ST = STAGES.winter, stageKey = 'winter';
+
+  const SHOW = { mode: 'promise', t: 0, idx: 0, playing: true, act: -1, endWait: 0, endless: 0 };
+  function fireCue(q) { launch(q.type, q.from, q.to, q.c, q.c2, q.S, q.dur); }
+  function clearSky() { rockets.length = 0; emitters.length = 0; for (let i = 0; i < N; i++) { life[i] = 0; pos[i * 3 + 1] = -9999; siz[i] = 0; } }
+  function seek(t) { SHOW.t = clamp(t, 0, DUR); SHOW.idx = 0; while (SHOW.idx < ST.cues.length && ST.cues[SHOW.idx].t < SHOW.t) SHOW.idx++; SHOW.endWait = 0; SHOW.act = -1; clearSky(); MUSIC.reset(); }
+  function randomShot() {
+    const from = ST.sites[Math.floor(R() * ST.sites.length)], keys = 'RGBPKYWSOC', c = PAL[keys[Math.floor(R() * 10)]], c2 = PAL[keys[Math.floor(R() * 10)]];
+    launch(Math.floor(R() * 10), from, [from[0] * 0.8 + (R() - 0.5) * 50, 56 + R() * 48, from[2] * 0.5 - 6 + (R() - 0.5) * 16], c, c2, 0.9 + R() * 0.5);
+  }
+  function tickShow(dt) {
+    if (SHOW.mode === 'endless') { SHOW.endless -= dt; if (SHOW.playing && SHOW.endless <= 0) { randomShot(); SHOW.endless = 0.35 + R() * 1.1; } return; }
+    if (!SHOW.playing) return;
+    if (SHOW.t >= DUR) { SHOW.endWait += dt; if (SHOW.endWait > 5) { MUSIC.loopNext(); seek(0); } return; }                // 끝나면 5초 뒤 처음부터
+    SHOW.t += dt;
+    while (SHOW.idx < ST.cues.length && ST.cues[SHOW.idx].t <= SHOW.t) fireCue(ST.cues[SHOW.idx++]);
+  }
+
+  /* =====================================================================
+   * 5-2. 배경 음악 : 쇼 시간에 맞춰 코드로 연주 (96 BPM · 30마디 · D장조)
+   * ===================================================================== */
+  const MUSIC = (function () {
+    let on = false, ctx = null, out = null, bus = null, rev = null, noise = null, ptr = 0, last = Infinity, eclock = 0, level = 0.7, cur = null, outro = false, keepBus = false;
+    const BEAT = 0.625, BAR = 2.5, EV = [];
+    const hz = function (m) { return 440 * Math.pow(2, (m - 69) / 12); };
+    const CH = { D: [62, 66, 69, 38], A: [61, 64, 69, 33], Bm: [59, 62, 66, 35], G: [59, 62, 67, 31], Em: [59, 64, 67, 28], Fs: [58, 61, 66, 30],
+      Am: [57, 60, 64, 33], F: [57, 60, 65, 29], C: [55, 60, 64, 36], E: [56, 59, 64, 28] };
+    const SONGS = {
+      winter: { fin: [38, [74, 78, 81], [74, 78, 81, 86, 90, 93, 98], 45], bars: ['D', 'A', 'Bm', 'G', 'D', 'A',  'D', 'A', 'Bm', 'G', 'D', 'A', 'G', 'A',  'Bm', 'G', 'D', 'A', 'Bm', 'G', 'Em', 'Fs',  'G', 'A', 'D', 'Bm', 'G', 'A', 'D', 'D'],
+      mel: [
+      [[0, 86, 2], [2, 81, 2]], [[0, 85, 2], [2, 81, 2]], [[0, 83, 2], [2, 78, 2]], [[0, 79, 2], [2, 83, 2]], [[0, 81, 2], [2, 86, 2]], [[0, 85, 3], [3, 88, 1]],
+      [[0, 69, 1], [1, 74, 1.5], [2.5, 73, 0.5], [3, 71, 1]], [[0, 69, 2], [2, 64, 1], [3, 69, 1]], [[0, 71, 1], [1, 74, 1.5], [2.5, 73, 0.5], [3, 71, 1]], [[0, 67, 2], [2, 71, 2]],
+      [[0, 69, 1], [1, 74, 1], [2, 78, 1.5], [3.5, 76, 0.5]], [[0, 76, 2], [2, 73, 1], [3, 69, 1]], [[0, 71, 1], [1, 74, 1], [2, 79, 2]], [[0, 76, 3], [3, 73, 1]],
+      [[0, 78, 3], [3, 74, 1]], [[0, 79, 2], [2, 74, 2]], [[0, 78, 3], [3, 76, 1]], [[0, 73, 4]], [[0, 78, 2], [2, 83, 2]], [[0, 79, 2], [2, 86, 2]], [[0, 83, 2], [2, 79, 2]], [[0, 78, 2], [2, 82, 2]],
+      [[0, 74, 1], [1, 79, 1.5], [2.5, 78, 0.5], [3, 74, 1]], [[0, 76, 2], [2, 81, 2]], [[0, 78, 1], [1, 81, 1.5], [2.5, 79, 0.5], [3, 78, 1]], [[0, 74, 2], [2, 78, 2]],
+      [[0, 79, 1], [1, 83, 1], [2, 86, 1.5], [3.5, 83, 0.5]], [[0, 85, 2], [2, 81, 1], [3, 85, 1]], [[0, 86, 4]], []
+    ] },
+      seoul: { city: true, fin: [36, [72, 76, 79], [72, 76, 79, 84, 88, 91, 96], 43],
+      bars: ['Am', 'F', 'C', 'G', 'Am', 'F',  'Am', 'F', 'C', 'G', 'Am', 'F', 'C', 'G',  'F', 'G', 'Em', 'Am', 'F', 'G', 'Am', 'E',  'F', 'G', 'C', 'Am', 'F', 'G', 'C', 'C'],
+      mel: [
+      [[0, 81, 2], [2, 84, 2]], [[0, 81, 2], [2, 77, 2]], [[0, 79, 2], [2, 84, 2]], [[0, 83, 2], [2, 79, 2]], [[0, 81, 1], [1, 84, 1], [2, 88, 2]], [[0, 86, 2], [2, 84, 1], [3, 81, 1]],
+      [[0, 69, 0.5], [0.5, 72, 0.5], [1, 76, 1], [2, 74, 0.5], [2.5, 72, 0.5], [3, 69, 1]], [[0, 72, 1], [1, 77, 1], [2, 76, 1], [3, 72, 1]], [[0, 67, 0.5], [0.5, 72, 0.5], [1, 76, 1], [2, 79, 1], [3, 76, 1]], [[0, 74, 1.5], [1.5, 71, 0.5], [2, 74, 2]],
+      [[0, 76, 0.5], [0.5, 79, 0.5], [1, 81, 1], [2, 79, 0.5], [2.5, 76, 0.5], [3, 72, 1]], [[0, 77, 1], [1, 81, 1], [2, 84, 1], [3, 81, 1]], [[0, 79, 1], [1, 84, 1], [2, 88, 1.5], [3.5, 86, 0.5]], [[0, 86, 2], [2, 83, 1], [3, 79, 1]],
+      [[0, 81, 3], [3, 84, 1]], [[0, 83, 2], [2, 79, 2]], [[0, 79, 3], [3, 76, 1]], [[0, 76, 4]], [[0, 81, 2], [2, 84, 2]], [[0, 86, 2], [2, 91, 2]], [[0, 88, 2], [2, 84, 2]], [[0, 83, 2], [2, 80, 2]],
+      [[0, 77, 1], [1, 81, 1.5], [2.5, 79, 0.5], [3, 77, 1]], [[0, 79, 2], [2, 83, 2]], [[0, 84, 1], [1, 88, 1.5], [2.5, 86, 0.5], [3, 84, 1]], [[0, 81, 2], [2, 84, 2]],
+      [[0, 84, 1], [1, 86, 1], [2, 89, 1.5], [3.5, 88, 0.5]], [[0, 86, 2], [2, 91, 1], [3, 95, 1]], [[0, 96, 4]], []
+    ] }
+    };
+    const PAD = { type: 'sawtooth', atk: 0.5, rel: 0.9, cut: 950, det: 7, vol: 0.034 }, BELL = { type: 'sine', atk: 0.004, decay: 1.5, vol: 0.085 }, PLUCK = { type: 'triangle', atk: 0.004, decay: 0.38, vol: 0.06, cut: 2600 };
+    const LEAD = { type: 'sawtooth', atk: 0.07, rel: 0.28, cut: 2300, det: 6, vol: 0.042 }, CHOIR = { type: 'triangle', atk: 0.25, rel: 0.7, det: 5, vol: 0.07 }, BASS = { type: 'triangle', atk: 0.012, rel: 0.16, cut: 520, vol: 0.17 };
+    function tone(t, midi, dur, o, k) {
+      const g = ctx.createGain(), vol = o.vol * (k || 1); let end;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + o.atk);
+      if (o.decay) { end = t + o.atk + o.decay; g.gain.exponentialRampToValueAtTime(0.0001, end); }
+      else { const hold = t + Math.max(dur, o.atk + 0.01); end = hold + o.rel; g.gain.setValueAtTime(vol, hold); g.gain.linearRampToValueAtTime(0.0001, end); }
+      let dst = g;
+      if (o.cut) { dst = ctx.createBiquadFilter(); dst.type = 'lowpass'; dst.frequency.value = o.cut * (0.8 + 0.4 * (k || 1)); dst.connect(g); }
+      (o.det ? [-o.det, o.det] : [0]).forEach(function (d) { const os = ctx.createOscillator(); os.type = o.type; os.frequency.value = hz(midi); os.detune.value = d; os.connect(dst); os.start(t); os.stop(end + 0.05); });
+      g.connect(bus);
+    }
+    function bell(t, m, k) { tone(t, m, 0, BELL, k); tone(t, m + 19, 0, { type: 'sine', atk: 0.003, decay: 0.45, vol: 0.02 }, k); }
+    function nz(t, dur, type, f, vol, atk, dec) {
+      const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noise; s.loop = true; b.type = type; b.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + atk); g.gain.exponentialRampToValueAtTime(0.0001, t + atk + dec);
+      s.connect(b); b.connect(g); g.connect(bus); s.start(t, Math.random()); s.stop(t + atk + dec + 0.05);
+    }
+    function drum(t, f0, f1, vol, dec) {
+      const os = ctx.createOscillator(), g = ctx.createGain(); os.frequency.setValueAtTime(f0, t); os.frequency.exponentialRampToValueAtTime(f1, t + 0.09);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dec); os.connect(g); g.connect(bus); os.start(t); os.stop(t + dec + 0.05);
+    }
+    const kick = function (t, v) { drum(t, 120, 42, v, 0.26); }, timp = function (t, m, v) { drum(t, hz(m) * 1.25, hz(m), v, 1.3); nz(t, 0, 'lowpass', 500, v * 0.35, 0.003, 0.12); };
+    const shaker = function (t, v) { nz(t, 0, 'highpass', 7000, v, 0.002, 0.045); }, crash = function (t, v) { nz(t, 0, 'highpass', 4200, v, 0.004, 2.0); }, swell = function (t, d, v) { nz(t, 0, 'highpass', 5000, v, d, 1.4); };
+    const ev = function (t, f) { EV.push({ t: t, f: f }); };
+    function compose(song) {
+      EV.length = 0; cur = song; const city = !!song.city, BARS = song.bars, MEL = song.mel, F = song.fin;
+      BARS.forEach(function (name, b) {
+        const c = CH[name], t0 = b * BAR, act = b < 6 ? 0 : b < 14 ? 1 : b < 22 ? 2 : 3, last2 = b >= 28;
+        const at = function (beat, f) { ev(t0 + beat * BEAT, f); };
+        // 패드 (화음)
+        at(0, function (t) { for (let i = 0; i < 3; i++) tone(t, c[i] + (act === 2 ? 12 : 0), BAR * (b === 28 ? 2 : 1) - 0.3, PAD, [1.3, 1, 1.15, 1.5][act]); if (act >= 2) tone(t, c[3] + 24, BAR - 0.3, PAD, 1.2); });
+        if (b === 29) return;
+        // 선율
+        MEL[b].forEach(function (n) {
+          at(n[0], function (t) {
+            if (act === 0) { bell(t, n[1], 1.6); tone(t, n[1] - 12, n[2] * BEAT, CHOIR, 0.6); }
+            else if (act === 1) { tone(t, n[1], n[2] * BEAT - 0.08, LEAD, 0.9); bell(t, n[1] + 12, 0.35); }
+            else if (act === 2) { tone(t, n[1], n[2] * BEAT, CHOIR, 1); bell(t, n[1], 0.3); }
+            else { tone(t, n[1], n[2] * BEAT - 0.06, LEAD, 1.5); tone(t, n[1] - 12, n[2] * BEAT - 0.06, LEAD, 1.2); bell(t, n[1], 0.5); }
+          });
+        });
+        // 분산화음
+        const step = act >= 2 ? 0.5 : 1, pat = act === 2 ? [0, 2, 1, 2, 0, 2, 1, 2] : [0, 1, 2, 1, 0, 2, 1, 2];
+        for (let q = 0; q * step < 4; q++) {
+          if (act === 0 && q % 2 === 0) continue;                       // 1막은 성기게
+          (function (q) { at(q * step, function (t) {
+            const m = c[pat[q % 8]] + (act === 2 ? 24 : 12) + (q % 8 === 7 && act === 3 ? 12 : 0);
+            if (act === 0 || act === 2) bell(t, m, act === 2 ? 0.32 : 0.7); else tone(t, m, 0, PLUCK, act === 3 ? 1.1 : 0.9);
+          }); })(q);
+        }
+        // 베이스
+        if (act === 0) at(0, function (t) { tone(t, c[3] + 12, BAR - 0.3, BASS, 0.6); });
+        if (act === 1) { at(0, function (t) { tone(t, c[3], BEAT * 1.6, BASS, 1); }); at(2, function (t) { tone(t, c[3], BEAT * 1.2, BASS, 0.9); }); at(3.5, function (t) { tone(t, c[3] + 7, BEAT * 0.4, BASS, 0.7); }); }
+        else if (act === 2) at(0, function (t) { tone(t, c[3], BAR - 0.2, BASS, 0.9); });
+        else if (act === 3) { if (last2) at(0, function (t) { tone(t, F[0], BAR * 2 - 0.4, BASS, 1.2); tone(t, F[0] - 12, BAR * 2 - 0.4, BASS, 0.9); }); else for (let q = 0; q < 8; q++) (function (q) { at(q * 0.5, function (t) { tone(t, c[3] + (q % 2 ? 12 : 0), BEAT * 0.42, BASS, 1.05); }); })(q); }
+        // 타악
+        if (act === 1) { for (let q = 0; q < 8; q++) (function (q) { at(q * 0.5, function (t) { shaker(t, q % 2 ? 0.035 : 0.02); }); })(q); if (b >= 10 || city) { at(0, function (t) { kick(t, 0.3); }); at(2, function (t) { kick(t, 0.22); }); }
+          if (city) { [1, 3].forEach(function (q) { at(q, function (t) { kick(t, 0.2); nz(t, 0, 'bandpass', 1800, 0.06, 0.002, 0.09); }); }); [0.5, 1.5, 2.5].forEach(function (q) { at(q, function (t) { tone(t, c[3] + 12, BEAT * 0.3, BASS, 0.7); }); }); } }
+        if (act === 2 && b >= 18) for (let q = 0; q < 4; q++) (function (q) { at(q, function (t) { kick(t, q ? 0.14 : 0.24); }); })(q);
+        if (act === 3 && !last2) {
+          for (let q = 0; q < 4; q++) (function (q) { at(q, function (t) { kick(t, 0.34); }); at(q + 0.5, function (t) { shaker(t, 0.05); }); })(q);
+          at(0, function (t) { timp(t, c[3] + 12, 0.4); }); if (b % 2) { at(3, function (t) { timp(t, c[3] + 12, 0.26); }); at(3.5, function (t) { timp(t, c[3] + 12, 0.32); }); }
+        }
+      });
+      // 장면 전환 : 심벌이 부풀었다 터진다
+      ev(13 * BAR + 1.2, function (t) { swell(t, 1.3, 0.05); }); ev(21 * BAR, function (t) { swell(t, 2.5, 0.09); });
+      ev(6 * BAR, function (t) { crash(t, 0.05); }); ev(22 * BAR, function (t) { crash(t, 0.13); timp(t, CH[BARS[22]][3] + 12, 0.5); });
+      for (let q = 0; q < 8; q++) (function (q) { ev(27 * BAR + 1.25 + q * 0.156, function (t) { timp(t, F[3], 0.12 + q * 0.035); }); })(q);       // 피날레 직전 팀파니 연타
+      ev(28 * BAR, function (t) { crash(t, 0.16); timp(t, F[0], 0.6); for (let i = 0; i < 3; i++) tone(t, F[1][i], BAR * 1.6, LEAD, 1.4); });
+      F[2].forEach(function (m, i) { ev(28 * BAR + 0.3 + i * 0.16, function (t) { bell(t, m, 0.7); }); });
+      ev(29 * BAR + 0.6, function (t) { bell(t, F[2][6], 0.6); bell(t, F[2][3], 0.6); });
+      EV.sort(function (a, b) { return a.t - b.t; });
+    }
+    compose(SONGS.winter);
+    function newBus() {
+      if (bus) { const old = bus; old.gain.setTargetAtTime(0, ctx.currentTime, 0.04); setTimeout(function () { old.disconnect(); }, 500); }
+      bus = ctx.createGain(); bus.connect(out); bus.connect(rev);
+    }
+    function init() {
+      if (out) return true;
+      ctx = SFX.context(); if (!ctx) return false;
+      out = ctx.createGain(); out.gain.value = level * 0.8; out.connect(ctx.destination);
+      const len = Math.floor(ctx.sampleRate * 2.8), ir = ctx.createBuffer(2, len, ctx.sampleRate);                       // 넓은 홀의 잔향
+      for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6); }
+      rev = ctx.createConvolver(); rev.buffer = ir; const rg = ctx.createGain(); rg.gain.value = 0.42; rev.connect(rg); rg.connect(out);
+      const nl = ctx.sampleRate * 2; noise = ctx.createBuffer(1, nl, ctx.sampleRate); const nd = noise.getChannelData(0); for (let i = 0; i < nl; i++) nd[i] = Math.random() * 2 - 1;
+      newBus(); return true;
+    }
+    function locate(t) { ptr = 0; while (ptr < EV.length && EV[ptr].t < t - 0.001) ptr++; }
+    function catchUp(mt) {                                         // 마디 중간에서 이어 들을 때 : 그 마디의 화음을 바로 깔아 빈 구간을 없앤다
+      const b = Math.floor(mt / BAR), rem = (b + 1) * BAR - mt; if (b < 0 || b > 29 || rem < 0.25 || mt - b * BAR < 0.06) return;
+      const c = CH[cur.bars[b]], act = b < 6 ? 0 : b < 14 ? 1 : b < 22 ? 2 : 3, t = ctx.currentTime + 0.03, P = { type: 'sawtooth', atk: 0.12, rel: 0.5, cut: 950, det: 7, vol: 0.034 };
+      for (let i = 0; i < 3; i++) tone(t, c[i] + (act === 2 ? 12 : 0), rem - 0.2, P, [1.3, 1, 1.15, 1.5][act]);
+      tone(t, c[3] + (act === 0 ? 12 : 0), rem - 0.15, BASS, 0.7);
+    }
+    function playOutro() {                                         // 쇼가 끝나고 다시 시작하기까지 : 마지막 화음의 여운과 내려오는 종소리
+      const F = cur.fin, t = ctx.currentTime + 0.03, P = { type: 'sawtooth', atk: 0.7, rel: 1.6, cut: 900, det: 7, vol: 0.034 };
+      for (let i = 0; i < 3; i++) tone(t, F[1][i] - 12, 3.5, P, 1.5); tone(t, F[0] + 12, 3.8, BASS, 0.6);
+      [6, 4, 3, 2, 0].forEach(function (k, i) { bell(t + 0.5 + i * 0.75, F[2][k], 0.55); });
+    }
+    return {
+      get on() { return on; },
+      set: function (v) { if (v && !init()) return false; on = v; if (ctx && v && ctx.state === 'suspended') ctx.resume(); if (out) { if (!v) newBus(); last = Infinity; } return true; },
+      volume: function (v) { level = v; if (out) out.gain.setTargetAtTime(v * 0.8, ctx.currentTime, 0.03); },
+      song: function (name) { compose(SONGS[name]); },
+      reset: function () { last = Infinity; eclock = 0; outro = false; if (on && !keepBus) newBus(); keepBus = false; },
+      loopNext: function () { keepBus = true; },                    // 자연스럽게 되돌아갈 때는 여운을 자르지 않는다
+      wake: function () { last = Infinity; },
+      update: function (dt) {
+        if (!on || !SHOW.playing) return;
+        const endless = SHOW.mode === 'endless'; let mt;
+        if (endless) { eclock += dt; mt = 15 + eclock % 40; } else mt = SHOW.t;                // 무한 모드는 2막~3막을 되풀이
+        if (ctx.state !== 'running') { ctx.resume(); last = Infinity; return; }               // 브라우저가 소리를 멈춰 둔 동안은 예약하지 않고, 풀리면 그 자리부터 잇는다
+        if (mt >= DUR) { if (!outro) { outro = true; playOutro(); } return; }
+        if (mt < last) { locate(mt); if (last !== mt) catchUp(mt); } last = mt;
+        const lim = endless ? 55 : 1e9;
+        while (ptr < EV.length && EV[ptr].t < mt + 0.3 && EV[ptr].t < lim) { const e = EV[ptr++]; e.f(ctx.currentTime + Math.max(0, e.t - mt) + 0.03); }
+      }
+    };
+  })();
+
+  /* =====================================================================
+   * 7. 하늘 프리셋
+   * ===================================================================== */
+  const SKY = {
+    dusk:  { top: 0x2a2f6e, bot: 0xff9f7a, hemiS: 0xd8a8c8, hemiG: 0x4a4a78, hemi: 0.62, moon: 0xff9a70, moonI: 0.55, aur: 0, star: 0.15, ice: 0x6a7fb0 },
+    blue:  { top: 0x081238, bot: 0x2c4a94, hemiS: 0x8fa8ff, hemiG: 0x1a2040, hemi: 0.44, moon: 0xb8ccff, moonI: 0.35, aur: 0.7, star: 0.8, ice: 0x2a4578 },
+    night: { top: 0x01030c, bot: 0x0a1430, hemiS: 0x5068c0, hemiG: 0x0a0c1c, hemi: 0.24, moon: 0x9fb4ff, moonI: 0.2, aur: 1.0, star: 1.0, ice: 0x101c3a }
+  };
+  const CK = ['top', 'bot', 'hemiS', 'hemiG', 'moon', 'ice'], NK = ['hemi', 'moonI', 'aur', 'star'];
+  Object.keys(SKY).forEach(function (k) { CK.forEach(function (c) { SKY[k][c] = col(SKY[k][c]); }); });
+  const env = {}; let skyKey = 'blue';
+  CK.forEach(function (c) { env[c] = SKY.blue[c].clone(); }); NK.forEach(function (n) { env[n] = SKY.blue[n]; });
+  const skyBot = new THREE.Color(); skyMat.uniforms.top.value = env.top; skyMat.uniforms.bot.value = skyBot;
+  function updateEnv(dt, time) {
+    const S = SKY[skyKey], a = 1 - Math.exp(-dt * 1.6);
+    CK.forEach(function (c) { env[c].lerp(S[c], a); }); NK.forEach(function (n) { env[n] += (S[n] - env[n]) * a; });
+    hemi.color.copy(env.hemiS); hemi.groundColor.copy(env.hemiG); hemi.intensity = env.hemi + (FLASH.r + FLASH.g + FLASH.b) * 0.05;
+    moon.color.copy(env.moon); moon.intensity = env.moonI; starMat.opacity = env.star * ST.star; ST.waterMat.color.copy(env.ice).multiplyScalar(ST.waterK); skyBot.copy(env.bot).lerp(ST.haze, ST.hazeK);
+    AUR.boost += ((SHOW.mode === 'promise' && SHOW.act === 2 ? 0.9 : 0) - AUR.boost) * (1 - Math.exp(-dt * 0.8));
+    const I = clamp(0.62 + 0.25 * Math.sin(time * 0.273) + 0.13 * Math.sin(time * 0.17 + 1), 0, 1);
+    AUR.mats.forEach(function (m, i) { m.uniforms.time.value = time; m.uniforms.op.value = env.aur * ST.aur * (I + AUR.boost) * (i === 1 ? 0.75 : 1); });
+  }
+
+  /* =====================================================================
+   * 8. UI
+   * ===================================================================== */
+  const toast = $('toast'); let toastTimer = 0;
+  function showToast(msg, ms) { toast.textContent = msg; toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { toast.classList.remove('show'); }, ms || 2400); }
+  const fmt = function (t) { t = Math.floor(t); return Math.floor(t / 60) + ':' + ('0' + t % 60).slice(-2); };
+  // 쇼 안내 · 타임라인
+  const bar = $('bar'), names = $('names'), actList = $('actList'), fills = [], actBtns = [], nameEls = [];
+  function buildShowUI() {
+  fills.length = 0; actBtns.length = 0; nameEls.length = 0; names.textContent = ''; actList.textContent = '';
+  Array.prototype.slice.call(bar.querySelectorAll('div')).forEach(function (d) { bar.removeChild(d); });
+  const cols = ST.acts.map(function (a) { return (a.t1 - a.t0) + 'fr'; }).join(' ');
+  bar.style.gridTemplateColumns = cols; names.style.gridTemplateColumns = cols;
+  ST.acts.forEach(function (a, i) {
+    const seg = document.createElement('div'), u = document.createElement('u'); seg.appendChild(u); bar.insertBefore(seg, $('knob')); fills.push(u);
+    const nm = document.createElement('span'); nm.textContent = (i + 1) + '막 ' + a.name; names.appendChild(nm); nameEls.push(nm);
+    const b = document.createElement('button'), n = document.createElement('i'), box = document.createElement('span'), t = document.createElement('b'), d = document.createElement('small');
+    b.className = 'act'; n.textContent = i + 1; t.textContent = a.name; d.textContent = a.desc; box.appendChild(t); box.appendChild(d); b.appendChild(n); b.appendChild(box);
+    b.addEventListener('click', function () { setShow('promise'); seek(a.t0); setPlaying(true); });
+    actList.appendChild(b); actBtns.push(b);
+  });
+  $('guideName').textContent = ST.show; $('showName').textContent = ST.show; $('tlName').textContent = SHOW.mode === 'promise' ? ST.show : '무한 모드'; SHOW.act = -1;
+  }
+  buildShowUI();
+  const caption = $('caption'); let capTimer = 0;
+  function showCaption(i) { caption.children[0].textContent = (i + 1) + '막 · ' + ST.acts[i].name; caption.children[1].textContent = ST.acts[i].desc; caption.classList.add('show'); clearTimeout(capTimer); capTimer = setTimeout(function () { caption.classList.remove('show'); }, 4200); }
+  function updateTimeline() {
+    const endless = SHOW.mode === 'endless', t = endless ? 0 : SHOW.t;
+    let act = -1;
+    ST.acts.forEach(function (a, i) { fills[i].style.width = (clamp((t - a.t0) / (a.t1 - a.t0), 0, 1) * 100) + '%'; if (!endless && t >= a.t0 && t < a.t1) act = i; });
+    if (act !== SHOW.act) { SHOW.act = act; actBtns.forEach(function (b, i) { b.classList.toggle('on', i === act); }); nameEls.forEach(function (n, i) { n.classList.toggle('on', i === act); }); if (act >= 0 && SHOW.playing) showCaption(act); }
+    $('knob').style.left = (t / DUR * 100) + '%'; $('knob').hidden = endless;
+    $('tlTime').textContent = endless ? '끝없이 이어집니다' : fmt(Math.min(t, DUR)) + ' / ' + fmt(DUR);
+  }
+  function setPlaying(v) { SHOW.playing = v; $('btnPlay').textContent = v ? '❚❚' : '▶'; }
+  function setShow(m) {
+    if (SHOW.mode === m) return;
+    SHOW.mode = m; clearSky(); MUSIC.reset(); if (m === 'promise') seek(0);
+    Array.prototype.forEach.call(document.querySelectorAll('#showSeg button'), function (b) { b.classList.toggle('on', b.dataset.show === m); });
+    $('tlName').textContent = m === 'promise' ? ST.show : '무한 모드'; setPlaying(true);
+  }
+  $('btnPlay').addEventListener('click', function () { if (SHOW.mode === 'promise' && SHOW.t >= DUR) seek(0); setPlaying(!SHOW.playing); });
+  Array.prototype.forEach.call(document.querySelectorAll('#showSeg button'), function (b) { b.addEventListener('click', function () { setShow(b.dataset.show); }); });
+  function barSeek(e) { const r = bar.getBoundingClientRect(); setShow('promise'); seek(clamp((e.clientX - r.left) / r.width, 0, 1) * DUR); }
+  let barDrag = false;
+  bar.addEventListener('pointerdown', function (e) { barDrag = true; try { bar.setPointerCapture(e.pointerId); } catch (err) {} barSeek(e); });
+  bar.addEventListener('pointermove', function (e) { if (barDrag) barSeek(e); });
+  ['pointerup', 'pointercancel'].forEach(function (n) { bar.addEventListener(n, function () { barDrag = false; }); });
+  // 무대 전환
+  const stageBtns = Array.prototype.slice.call(document.querySelectorAll('#stageSeg button[data-stage]'));
+  function setStage(k) {
+    if (k === stageKey || !STAGES[k]) return;
+    focus = null; ST.group.visible = false; stageKey = k; ST = STAGES[k]; ST.group.visible = true;
+    matRefl.uniforms.reg.value.set(ST.reg[0], ST.reg[1], ST.reg[2], ST.reg[3]);
+    camera.position.copy(ST.home.pos); controls.target.copy(ST.home.tgt);
+    stageBtns.forEach(function (b) { b.classList.toggle('on', b.dataset.stage === k); });
+    SHOW.mode = 'promise'; Array.prototype.forEach.call(document.querySelectorAll('#showSeg button'), function (b) { b.classList.toggle('on', b.dataset.show === 'promise'); });
+    MUSIC.song(ST.song); buildShowUI(); seek(0); setPlaying(true);
+  }
+  stageBtns.forEach(function (b) { b.addEventListener('click', function () { setStage(b.dataset.stage); }); });
+  // 하늘
+  const skyBtns = Array.prototype.slice.call(document.querySelectorAll('#skySeg button'));
+  function setSky(k) { skyKey = k; skyBtns.forEach(function (b) { b.classList.toggle('on', b.dataset.sky === k); }); }
+  skyBtns.forEach(function (b) { b.addEventListener('click', function () { setSky(b.dataset.sky); }); });
+  // 소리 · 쇼 카메라 · UI 숨기기
+  function setSound(v) { if (!SFX.set(v)) { showToast('이 브라우저에서는 소리를 낼 수 없습니다'); return; } $('btnSound').classList.toggle('on', SFX.on); }
+  $('btnSound').addEventListener('click', function () { setSound(!SFX.on); });
+  function setMusic(v) { if (!MUSIC.set(v)) { showToast('이 브라우저에서는 소리를 낼 수 없습니다'); return; } $('btnMusic').classList.toggle('on', MUSIC.on); }
+  $('btnMusic').addEventListener('click', function () { setMusic(!MUSIC.on); });
+  Array.prototype.forEach.call(document.querySelectorAll('.vol'), function (box) {      // 음량 : − 막대 +
+    const inp = box.querySelector('input'), outp = box.querySelector('output'), btn = box.querySelectorAll('button'), target = box.dataset.vol === 'sfx' ? SFX : MUSIC;
+    function apply(v) { v = clamp(Math.round(v), 0, 100); inp.value = v; inp.style.setProperty('--p', v + '%'); outp.textContent = v; target.volume(v / 100); }
+    inp.addEventListener('input', function () { apply(+inp.value); });
+    btn[0].addEventListener('click', function () { apply(+inp.value - 10); }); btn[1].addEventListener('click', function () { apply(+inp.value + 10); });
+  });
+  let showLabels = true;
+  function setLabels(v) { showLabels = v; $('btnLabel').classList.toggle('on', v); labelSprites.forEach(function (sp) { sp.visible = v; }); }
+  $('btnLabel').addEventListener('click', function () { setLabels(!showLabels); });
+  let showCam = false;
+  function setCam(v) { if (v) focus = null; showCam = v; $('btnCam').classList.toggle('on', v); }
+  $('btnCam').addEventListener('click', function () { setCam(!showCam); });
+  function setUI(v) { document.body.classList.toggle('ui-off', !v); if (!v) showToast('UI 숨김 · H 키 또는 화면 더블클릭으로 다시 표시', 2800); }
+  $('btnHide').addEventListener('click', function () { setUI(false); });
+  canvas.addEventListener('dblclick', function () { if (document.body.classList.contains('ui-off')) setUI(true); });
+  // 불꽃 도감
+  let pickType = T.DOUBLE; const catBtns = [];
+  TYPES.forEach(function (name, i) {
+    const b = document.createElement('button'), ic = document.createElement('canvas'); ic.width = ic.height = 52; drawIcon(ic.getContext('2d'), i);
+    b.appendChild(ic); b.appendChild(document.createTextNode(name)); b.classList.toggle('on', i === pickType);
+    b.addEventListener('click', function () { pickType = i; catBtns.forEach(function (x, k) { x.classList.toggle('on', k === i); }); demo(i); });
+    $('catGrid').appendChild(b); catBtns.push(b);
+  });
+  function drawIcon(g, i) {
+    const dot = function (x, y, r, c) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }, ray = function (n, r0, r1, c, w) { g.strokeStyle = c; g.lineWidth = w || 2; for (let k = 0; k < n; k++) { const a = k / n * 6.283; g.beginPath(); g.moveTo(26 + Math.cos(a) * r0, 26 + Math.sin(a) * r0); g.lineTo(26 + Math.cos(a) * r1, 26 + Math.sin(a) * r1); g.stroke(); } };
+    const ringDots = function (n, r, c, s) { for (let k = 0; k < n; k++) { const a = k / n * 6.283; dot(26 + Math.cos(a) * r, 26 + Math.sin(a) * r, s || 2.4, c); } };
+    g.lineCap = 'round';
+    if (i === 0) { ringDots(12, 17, '#ff5a7a'); ringDots(7, 9, '#ff8fa3'); }
+    else if (i === 1) { ray(14, 6, 19, '#ffd24a'); ringDots(14, 19, '#fff0b0', 2); }
+    else if (i === 2) { ringDots(12, 18, '#4dff9a'); ringDots(7, 9, '#b48aff'); }
+    else if (i === 3) { ringDots(12, 18, '#4fd0ff'); ringDots(8, 11, '#ff9a3d', 2.2); }
+    else if (i === 4) { g.strokeStyle = '#ffd98a'; g.lineWidth = 2; for (let k = 0; k < 7; k++) { const x = (k - 3) * 6; g.beginPath(); g.moveTo(26, 14); g.quadraticCurveTo(26 + x, 12, 26 + x * 1.3, 44); g.stroke(); } }
+    else if (i === 5) { g.strokeStyle = '#4fd0ff'; g.lineWidth = 3.4; for (let k = 0; k < 6; k++) { const x = (k - 2.5) * 8; g.beginPath(); g.moveTo(26, 30); g.quadraticCurveTo(26 + x * 0.6, 6, 26 + x, 34); g.stroke(); } }
+    else if (i === 6) { g.strokeStyle = '#7dff9a'; g.lineWidth = 3; g.beginPath(); g.ellipse(26, 26, 20, 8, -0.4, 0, 7); g.stroke(); dot(26, 26, 5, '#b48aff'); }
+    else if (i === 7) { for (let k = 0; k < 22; k++) { const t = k / 22 * 6.283, s = Math.sin(t); dot(26 + 16 * s * s * s * 1.15, 25 - (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * 1.15, 2.2, '#ff6fb0'); } }
+    else if (i === 8) { [[14, 14], [38, 14], [14, 38], [38, 38], [26, 26]].forEach(function (p) { g.strokeStyle = '#eaffea'; g.lineWidth = 2; g.beginPath(); g.moveTo(p[0] - 5, p[1]); g.lineTo(p[0] + 5, p[1]); g.moveTo(p[0], p[1] - 5); g.lineTo(p[0], p[1] + 5); g.stroke(); }); }
+    else if (i === 9) { for (let k = 0; k < 16; k++) dot(8 + (k * 37) % 36, 8 + (k * 23) % 36, k % 3 ? 1.6 : 2.8, k % 3 ? 'rgba(255,255,255,.5)' : '#fff'); }
+    else if (i === 10) { g.strokeStyle = '#e8f4ff'; g.lineWidth = 2; for (let k = 0; k < 7; k++) { const x = (k - 3) * 5; g.beginPath(); g.moveTo(26, 46); g.quadraticCurveTo(26 + x * 0.6, 4, 26 + x * 1.6, 30); g.stroke(); } }
+    else { g.strokeStyle = '#ffd98a'; g.lineWidth = 2; for (let k = 0; k < 9; k++) { g.beginPath(); g.moveTo(8 + k * 4.5, 12 - Math.abs(k - 4) * -1.2); g.lineTo(8 + k * 4.5, 44); g.stroke(); } g.strokeStyle = '#d9413a'; g.lineWidth = 3; g.beginPath(); g.moveTo(5, 14); g.quadraticCurveTo(26, 4, 47, 14); g.stroke(); }
+  }
+  const DEMO_COL = [PAL.R, PAL.Y, PAL.G, PAL.B, PAL.Y, PAL.C, PAL.G, PAL.K, PAL.G, PAL.W, PAL.S, PAL.Y], DEMO_C2 = [null, null, PAL.P, PAL.O, null, PAL.W, PAL.P, null, null, null, null, null];
+  function fireAt(type, to) {
+    if (type === T.FOUNTAIN) { launch(type, ST.sites[0], null, DEMO_COL[type], null, 1, 4); return; }
+    if (type === T.FALL) { launch(type, null, null, PAL.Y, null, 1, 7); return; }
+    let from = ST.sites[0], best = 1e9;
+    ST.sites.slice(0, 4).forEach(function (p) { const d = Math.hypot(p[0] - to[0], p[2] - to[2]); if (d < best) { best = d; from = p; } });
+    launch(type, from, to, DEMO_COL[type], DEMO_C2[type], 1.15);
+  }
+  function demo(type) { fireAt(type, [(R() - 0.5) * 40, 72 + R() * 16, -8]); }
+  // 하늘 클릭 → 그 자리에 발사
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(), hit = new THREE.Vector3(); let down = null;
+  let focus = null;                                                 // 이름표 시점으로 이동 중인 카메라
+  function pickLabel(cx, cy) {
+    if (!showLabels || !ST.labels) return null;
+    const W = window.innerWidth, H = window.innerHeight, hh = LBL.h * H / 2; let best = null, bd = 1e9;
+    ST.labels.forEach(function (sp) {
+      if (!sp.userData.view) return;
+      _v.copy(sp.position).project(camera); if (_v.z > 1 || _v.z < -1) return;
+      const sx = (_v.x + 1) / 2 * W, sy = (1 - _v.y) / 2 * H, dx = Math.abs(cx - sx), dy = Math.abs(cy - sy);
+      if (dx <= hh * sp.userData.asp + 4 && dy <= hh + 4 && dx + dy < bd) { bd = dx + dy; best = sp; }
+    });
+    return best;
+  }
+  function focusOn(sp) {
+    const v = sp.userData.view; if (showCam) setCam(false);
+    focus = { pos: new THREE.Vector3(v[0][0], v[0][1], v[0][2]), tgt: new THREE.Vector3(v[1][0], v[1][1], v[1][2]), t: 0 };
+    showToast('"' + sp.userData.name + '"에서 바라보는 불꽃 · 화면을 끌면 자유 시점', 3200);
+  }
+  canvas.addEventListener('pointermove', function (e) { if (!down) canvas.style.cursor = pickLabel(e.clientX, e.clientY) ? 'pointer' : ''; });
+  canvas.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY, t: performance.now() }; if (showCam) setCam(false); focus = null; });
+  canvas.addEventListener('pointerup', function (e) {
+    if (!down) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), quick = performance.now() - down.t < 500; down = null;
+    if (moved > 6 || !quick) return;
+    const lab = pickLabel(e.clientX, e.clientY); if (lab) { focusOn(lab); return; }
+    ndc.set(e.clientX / window.innerWidth * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+    _v.set(camera.position.x, 0, camera.position.z + 8); if (_v.lengthSq() < 1) _v.set(0, 0, 1); _v.normalize();
+    plane.setFromNormalAndCoplanarPoint(_v, hit.set(0, 0, -8));
+    if (!ray.ray.intersectPlane(plane, hit)) return;
+    fireAt(pickType, [clamp(hit.x, -150, 150), clamp(hit.y, 22, 150), clamp(hit.z, -120, 60)]);
+  });
+  window.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === ' ') { e.preventDefault(); $('btnPlay').click(); }
+    else if (k === 'h' || k === 'ㅗ') setUI(document.body.classList.contains('ui-off'));
+    else if (k === 'm' || k === 'ㅡ') setSound(!SFX.on);
+    else if (k === 'n' || k === 'ㅜ') setMusic(!MUSIC.on);
+    else if (k === 't' || k === 'ㅅ') setStage(stageKey === 'winter' ? 'seoul' : 'winter');
+    else if (k === 'c' || k === 'ㅊ') setCam(!showCam);
+    else if (k === 'l' || k === 'ㅣ') setLabels(!showLabels);
+    else if (k === 'r' || k === 'ㄱ') { setShow('promise'); seek(0); setPlaying(true); }
+    else if (k === '1') setSky('dusk'); else if (k === '2') setSky('blue'); else if (k === '3') setSky('night');
+  });
+  // 쇼 카메라 : 막마다 정해진 구도로 천천히 이동
+  const CAMS = [[[0, 16, 150], [0, 40, -14]], [[-130, 46, 150], [0, 44, -20]], [[0, 26, 190], [0, 66, -16]], [[118, 26, 150], [24, 42, -8]]], _cp = new THREE.Vector3(), _ct = new THREE.Vector3();
+  function updateCam(dt, time) {
+    if (focus) { focus.t += dt; const a = 1 - Math.exp(-dt * 3.2); camera.position.lerp(focus.pos, a); controls.target.lerp(focus.tgt, a); if (focus.t > 2.6) focus = null; return; }
+    if (!showCam) return;
+    const H = ST.home, c = SHOW.mode === 'promise' && SHOW.act >= 0 ? ST.cams[SHOW.act] : [[H.pos.x, H.pos.y, H.pos.z], [H.tgt.x, H.tgt.y, H.tgt.z]], F = ST.fin;
+    if (SHOW.mode === 'promise' && SHOW.t > 69) { _cp.set(F[0][0], F[0][1], F[0][2]); _ct.set(F[1][0], F[1][1], F[1][2]); } else { _cp.set(c[0][0] + Math.sin(time * 0.1) * 14, c[0][1], c[0][2]); _ct.set(c[1][0], c[1][1], c[1][2]); }
+    const a = 1 - Math.exp(-dt * 0.55); camera.position.lerp(_cp, a); controls.target.lerp(_ct, a);
+  }
+  function onResize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    camera.aspect = w / h; camera.fov = camera.aspect < 0.8 ? 62 : (camera.aspect < 1.2 ? 50 : 40); camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+    const sc = 0.6 * h * pixelRatio / (2 * Math.tan(camera.fov * Math.PI / 360)); matMain.uniforms.scale.value = sc; matRefl.uniforms.scale.value = sc; extraMats.forEach(function (m) { m.uniforms.scale.value = sc; });
+    LBL.h = 0.0255 * (w < 700 ? 0.8 : 1); const lh = 0.0255 * 2 * Math.tan(camera.fov * Math.PI / 360) * (w < 700 ? 0.8 : 1); labelSprites.forEach(function (sp) { sp.scale.set(lh * sp.userData.asp, lh, 1); });
+  }
+  window.addEventListener('resize', onResize); onResize();
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { clock.getDelta(); MUSIC.wake(); } });
+
+  /* =====================================================================
+   * 9. 루프
+   * ===================================================================== */
+  const clock = new THREE.Clock(); let time = 0, fpsF = 0, fpsT = 0, low = 0;
+  function tick() {
+    requestAnimationFrame(tick);
+    const dt = Math.min(clock.getDelta(), 0.05); time += dt;
+    tickShow(dt); MUSIC.update(dt); updateShow(dt); if (ST.update) ST.update(dt, time); updateParticles(dt); updateEnv(dt, time); updateCam(dt, time); updateTimeline();
+    for (let i = 0; i < SN; i++) { const o = i * 3; snArr[o + 1] -= snV[i] * dt; snArr[o] += Math.sin(time * 0.6 + i) * 0.5 * dt; if (snArr[o + 1] < 0) snArr[o + 1] += 130; }
+    snAttr.needsUpdate = true;
+    controls.update(); renderer.render(scene, camera);
+    fpsF++; fpsT += dt;
+    if (fpsT >= 1) {
+      const fps = fpsF / fpsT; $('fps').textContent = Math.round(fps) + ' fps';
+      if (fps < 40 && time > 4 && pixelRatio > 1) { if (++low >= 3) { low = 0; pixelRatio = Math.max(1, pixelRatio - 0.5); renderer.setPixelRatio(pixelRatio); onResize(); } } else low = 0;
+      fpsF = 0; fpsT = 0;
+    }
+  }
+  seek(0); updateTimeline();
+  if (window.__fwDebug) window.__fwDebug({ SHOW: SHOW, seek: seek, launch: launch, POINTS: POINTS, PAL: PAL, T: T, setSky: setSky, setStage: setStage, STAGES: STAGES, camera: camera, controls: controls });
+  tick();
+  setTimeout(function () { showToast('패널에서 "소리"(M)와 "음악"(N)을 켜 보세요', 4800); }, 1200);
+})();
+</script>
+
+</body></html>
